@@ -820,7 +820,6 @@ interface Document {
       color: rgba(255, 255, 255, 0.7);
       font-size: 1.25rem;
       margin: 0;
-    }
       letter-spacing: -0.011em;
     }
 

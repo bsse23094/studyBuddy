@@ -1,0 +1,99 @@
+@if (showWelcomeDialog) {
+  <app-welcome-dialog (nameSubmitted)="onNameSubmitted($event)"></app-welcome-dialog>
+}
+
+<div class="home-shell">
+  <header class="hero">
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="hero-copy">
+      <div class="eyebrow"><span>Workspace / {{ greeting }}</span><i></i><span>{{ studyStreak }} day streak</span></div>
+      <h1>Study.<br><em>Recall.</em> Repeat.</h1>
+      <p>Turn your materials into focused sessions, grounded explanations, and the kind of practice that actually sticks.</p>
+      <div class="hero-actions">
+        <a routerLink="/focus" class="button button-primary"><i class="fa-solid fa-play"></i> Start a focus block</a>
+        <a routerLink="/chat" class="button button-secondary"><i class="fa-solid fa-wand-magic-sparkles"></i> Ask the tutor</a>
+      </div>
+    </div>
+
+    <aside class="today-panel">
+      <div class="panel-top"><span>Today / {{ userName || 'Scholar' }}</span><span>{{ goalProgress }}%</span></div>
+      <div class="today-time"><strong>{{ todayMinutes }}</strong><span>/ {{ dailyGoal }} min</span></div>
+      <div class="goal-track" role="progressbar" [attr.aria-valuenow]="goalProgress" aria-valuemin="0" aria-valuemax="100"><span [style.width.%]="goalProgress"></span></div>
+      <p>{{ focusRemaining > 0 ? focusRemaining + ' focused minutes left in today’s target.' : 'Daily target complete. Protect the momentum.' }}</p>
+      <div class="today-stats">
+        <div><strong>{{ reviewQueue.totalDue }}</strong><span>Cards due</span></div>
+        <div><strong>{{ documentCount }}</strong><span>Sources</span></div>
+        <div><strong>{{ studyStreak }}</strong><span>Day streak</span></div>
+      </div>
+    </aside>
+  </header>
+
+  <section class="dashboard-section priority-section">
+    <div class="section-heading">
+      <div><span class="section-index">01 / Next move</span><h2>Keep momentum.</h2></div>
+      <p>One useful action, chosen from the state of your workspace.</p>
+    </div>
+
+    <a [routerLink]="recommendedAction.route" class="priority-card">
+      <div class="priority-icon"><i class="fa-solid {{ recommendedAction.icon }}"></i></div>
+      <div class="priority-copy"><span>{{ recommendedAction.eyebrow }}</span><h3>{{ recommendedAction.title }}</h3><p>{{ recommendedAction.copy }}</p></div>
+      <div class="priority-cta">{{ recommendedAction.cta }} <i class="fa-solid fa-arrow-right"></i></div>
+    </a>
+  </section>
+
+  <section class="dashboard-section tools-section">
+    <div class="section-heading">
+      <div><span class="section-index">02 / Study toolkit</span><h2>Choose a mode.</h2></div>
+      <p>Move from understanding to retrieval, then review the evidence.</p>
+    </div>
+
+    <div class="tool-grid">
+      <a routerLink="/chat" class="tool-card featured"><span class="tool-number">01</span><i class="fa-solid fa-comment-dots"></i><h3>AI Tutor</h3><p>Explain, question, and work through a concept step by step.</p><span class="tool-link">Start conversation ↗</span></a>
+      <a routerLink="/quiz" class="tool-card"><span class="tool-number">02</span><i class="fa-solid fa-brain"></i><h3>Quiz Lab</h3><p>Generate active-recall checks and expose weak spots.</p><span class="tool-link">Test knowledge ↗</span></a>
+      <a routerLink="/flashcards" class="tool-card"><span class="tool-number">03</span><i class="fa-solid fa-layer-group"></i><h3>Recall Decks</h3><p>Review with a spaced-repetition workflow.</p><span class="tool-link">{{ reviewQueue.totalDue ? reviewQueue.totalDue + ' due now' : 'Open decks' }} ↗</span></a>
+      <a routerLink="/documents" class="tool-card"><span class="tool-number">04</span><i class="fa-solid fa-folder-open"></i><h3>Source Library</h3><p>Keep notes and readings close to every study flow.</p><span class="tool-link">{{ documentCount }} sources ↗</span></a>
+      <a routerLink="/routine" class="tool-card"><span class="tool-number">05</span><i class="fa-solid fa-calendar-days"></i><h3>Routine Builder</h3><p>Shape a repeatable plan around available time.</p><span class="tool-link">Build a plan ↗</span></a>
+      <a routerLink="/progress" class="tool-card"><span class="tool-number">06</span><i class="fa-solid fa-chart-line"></i><h3>Progress Signals</h3><p>See accuracy, time, streaks, and topic mastery.</p><span class="tool-link">Read the data ↗</span></a>
+    </div>
+  </section>
+
+  <section class="dashboard-section evidence-section">
+    <div class="section-heading light-heading">
+      <div><span class="section-index">03 / Evidence</span><h2>Your learning, measured.</h2></div>
+      <a routerLink="/progress">Full progress report <i class="fa-solid fa-arrow-right"></i></a>
+    </div>
+
+    <div class="evidence-grid">
+      <article><span>Questions answered</span><strong>{{ progress.totalQuestions }}</strong><small>Across all quizzes</small></article>
+      <article><span>Recall accuracy</span><strong>{{ getAccuracy() }}<em>%</em></strong><small>{{ progress.totalQuestions ? 'Based on completed answers' : 'Complete a quiz to establish a baseline' }}</small></article>
+      <article><span>Focus sessions</span><strong>{{ totalFocusSessions }}</strong><small>{{ todayMinutes }} minutes logged today</small></article>
+      <article><span>Topics explored</span><strong>{{ Object.keys(progress.topicMastery).length }}</strong><small>Build depth through repeated practice</small></article>
+    </div>
+  </section>
+
+  <section class="dashboard-section activity-section">
+    <div class="section-heading">
+      <div><span class="section-index">04 / Continue</span><h2>Pick up the thread.</h2></div>
+      <p>Your recent tutor work stays ready when you return.</p>
+    </div>
+
+    @if (recentConversations.length > 0) {
+      <div class="activity-list">
+        @for (conv of recentConversations.slice(0, 3); track conv.id; let index = $index) {
+          <a routerLink="/chat" [queryParams]="{id: conv.id}" class="activity-row">
+            <span class="activity-index">0{{ index + 1 }}</span>
+            <div><h3>{{ conv.title || 'Untitled conversation' }}</h3><p>{{ conv.messages.length }} messages · {{ formatDate(conv.updatedAt || conv.createdAt) }}</p></div>
+            <i class="fa-solid fa-arrow-right"></i>
+          </a>
+        }
+      </div>
+    } @else {
+      <div class="empty-thread"><i class="fa-solid fa-message"></i><div><h3>No conversations yet.</h3><p>Bring one concept you cannot explain clearly. That is a good place to begin.</p></div><a routerLink="/chat" class="button button-primary">Ask your first question</a></div>
+    }
+  </section>
+
+  <section class="workflow-strip">
+    <span>StudyBuddy method</span>
+    <ol><li><b>01</b> Ground in sources</li><li><b>02</b> Understand with guidance</li><li><b>03</b> Retrieve without help</li><li><b>04</b> Review on schedule</li></ol>
+  </section>
+</div>
