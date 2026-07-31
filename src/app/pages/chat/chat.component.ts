@@ -207,7 +207,6 @@ import katex from 'katex';
       color: #FFFFFF;
       letter-spacing: -0.02em;
     }
-    }
 
     .placeholder p {
       font-size: 1rem;

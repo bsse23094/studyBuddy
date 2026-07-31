@@ -3,18 +3,19 @@
   <nav class="main-nav" role="navigation" aria-label="Main navigation">
     <div class="nav-brand">
       <a routerLink="/" class="brand-link">
-        <svg class="logo" width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="32" height="32" rx="8" fill="white"/>
-          <path d="M8 12H24M8 16H24M8 20H16" stroke="#0A0A0A" stroke-width="2" stroke-linecap="round"/>
+        <svg class="logo" width="38" height="38" viewBox="0 0 38 38" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="35" height="35" fill="#F4F0E7" stroke="#F4F0E7" stroke-width="3"/>
+          <path d="M10 12.5H28M10 19H28M10 25.5H20" stroke="#0A0A0A" stroke-width="2.5"/>
+          <rect x="24" y="23" width="7" height="7" fill="#F4B942" stroke="#0A0A0A" stroke-width="2"/>
         </svg>
-        <span class="brand-text">StudyBuddy</span>
+        <span class="brand-text"><strong>Study</strong><span>Buddy</span><small>Learning OS</small></span>
       </a>
     </div>
 
     <!-- Desktop Navigation -->
     <ul class="nav-links desktop-nav">
       <li><a routerLink="/home" routerLinkActive="active" class="nav-link">
-        <i class="fas fa-home"></i> Home
+        <i class="fas fa-home"></i> Overview
       </a></li>
       <li><a routerLink="/chat" routerLinkActive="active" class="nav-link">
         <i class="fas fa-comment-dots"></i> Chat
@@ -26,7 +27,7 @@
         <i class="fas fa-layer-group"></i> Flashcards
       </a></li>
       <li><a routerLink="/documents" routerLinkActive="active" class="nav-link">
-        <i class="fas fa-folder-open"></i> Documents
+        <i class="fas fa-folder-open"></i> Library
       </a></li>
       <li><a routerLink="/progress" routerLinkActive="active" class="nav-link">
         <i class="fas fa-chart-line"></i> Progress
@@ -37,10 +38,17 @@
       <li><a routerLink="/focus" routerLinkActive="active" class="nav-link">
         <i class="fas fa-bullseye"></i> Focus
       </a></li>
-      <li><a routerLink="/settings" routerLinkActive="active" class="nav-link">
-        <i class="fas fa-cog"></i> Settings
-      </a></li>
     </ul>
+
+    <div class="nav-actions desktop-actions">
+      <span class="system-status"><i></i> Local-first</span>
+      <button class="command-trigger" type="button" (click)="openCommandPalette()" aria-label="Open quick navigation">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <span>Find anything</span>
+        <kbd>Ctrl K</kbd>
+      </button>
+      <a routerLink="/settings" routerLinkActive="active" class="settings-link" aria-label="Settings"><i class="fa-solid fa-sliders"></i></a>
+    </div>
 
     <!-- Mobile Hamburger Menu -->
     <div class="mobile-menu-container">
@@ -56,6 +64,8 @@
     </div>
   </nav>
 
+  <div class="accent-rule" aria-hidden="true"><span></span></div>
+
   <!-- Mobile Menu Overlay -->
   <div class="mobile-menu-overlay" 
        *ngIf="isMobileMenuOpen" 
@@ -65,16 +75,16 @@
   <!-- Mobile Menu Panel -->
   <nav class="mobile-menu-panel" [class.open]="isMobileMenuOpen" role="navigation" aria-label="Mobile navigation">
     <div class="mobile-menu-header">
-      <span class="mobile-menu-title">Navigation</span>
+      <div class="mobile-menu-title"><small>StudyBuddy / Menu</small><strong>Where to next?</strong></div>
       <button class="close-btn" (click)="closeMobileMenu()" aria-label="Close menu">
         <i class="fas fa-times"></i>
       </button>
     </div>
     
-    <ul class="mobile-nav-links">
+    <ul class="mobile-nav-links" data-lenis-prevent>
       <li><a routerLink="/home" routerLinkActive="active" class="mobile-nav-link" (click)="closeMobileMenu()">
         <i class="fas fa-home"></i>
-        <span>Home</span>
+        <span>Overview</span>
       </a></li>
       <li><a routerLink="/chat" routerLinkActive="active" class="mobile-nav-link" (click)="closeMobileMenu()">
         <i class="fas fa-comment-dots"></i>
@@ -90,7 +100,7 @@
       </a></li>
       <li><a routerLink="/documents" routerLinkActive="active" class="mobile-nav-link" (click)="closeMobileMenu()">
         <i class="fas fa-folder-open"></i>
-        <span>Documents</span>
+        <span>Library</span>
       </a></li>
       <li><a routerLink="/progress" routerLinkActive="active" class="mobile-nav-link" (click)="closeMobileMenu()">
         <i class="fas fa-chart-line"></i>
@@ -110,6 +120,35 @@
       </a></li>
     </ul>
   </nav>
+
+  @if (isCommandPaletteOpen) {
+    <div class="command-backdrop" (click)="closeCommandPalette()">
+      <section class="command-palette" role="dialog" aria-modal="true" aria-label="Quick navigation" (click)="$event.stopPropagation()">
+        <div class="command-search">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input
+            [(ngModel)]="commandQuery"
+            placeholder="Search tools and destinations..."
+            aria-label="Search commands"
+            autofocus>
+          <kbd>ESC</kbd>
+        </div>
+        <div class="command-label">Navigate / {{ filteredCommands.length }} results</div>
+        <div class="command-results" data-lenis-prevent>
+          @for (command of filteredCommands; track command.route) {
+            <button type="button" class="command-item" (click)="runCommand(command.route)">
+              <span class="command-icon"><i class="fa-solid {{ command.icon }}"></i></span>
+              <span class="command-copy"><strong>{{ command.label }}</strong><small>{{ command.description }}</small></span>
+              <kbd>{{ command.shortcut }}</kbd>
+            </button>
+          } @empty {
+            <div class="command-empty">No match. Try “focus”, “quiz”, or “library”.</div>
+          }
+        </div>
+        <footer class="command-footer"><span><kbd>↵</kbd> Open</span><span><kbd>↑↓</kbd> Browse</span><span>Your data stays on this device</span></footer>
+      </section>
+    </div>
+  }
 
   <main class="main-content" role="main">
     <router-outlet />

@@ -1,7 +1,6 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 
 interface ClockStyle {
   id: string;
@@ -21,7 +20,7 @@ interface FocusSession {
 @Component({
   selector: 'app-focus',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule],
   template: `
     <div class="focus-container">
       <!-- Setup Phase -->
