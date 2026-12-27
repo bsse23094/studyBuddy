@@ -1,6 +1,9 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
+import { StudySourceComponent } from '../../components/study-source/study-source.component';
+import { LibraryFile, sourceContext } from '../../services/library-source';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 
@@ -12,6 +15,14 @@ interface QuizQuestion {
   userAnswer?: number;
 }
 
+export function validQuestions(value: unknown, count: number): value is QuizQuestion[] {
+  return Array.isArray(value) && value.length === count && value.every(q => q &&
+    typeof q.question === 'string' && q.question.trim() && Array.isArray(q.options) &&
+    q.options.length >= 2 && q.options.every((option: unknown) => typeof option === 'string' && option.trim()) &&
+    Number.isInteger(q.correctAnswer) && q.correctAnswer >= 0 && q.correctAnswer < q.options.length &&
+    typeof q.explanation === 'string');
+}
+
 interface QuizResult {
   questions: QuizQuestion[];
   score?: number;
@@ -21,7 +32,7 @@ interface QuizResult {
 @Component({
   selector: 'app-quiz',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, StudySourceComponent],
   template: `
     <div class="page">
       <!-- Header -->
@@ -37,6 +48,7 @@ interface QuizResult {
             <h2>Create Your Quiz</h2>
             <p class="setup-subtitle">Generate custom quizzes on any topic</p>
 
+            <app-study-source [initialSourceId]="initialSourceId" [disabled]="isGenerating" (sourceChange)="onSourceChange($event)" />
             <div class="form-group">
               <label for="topic">
                 <i class="fa-solid fa-book"></i>
@@ -45,7 +57,7 @@ interface QuizResult {
               <input
                 id="topic"
                 type="text"
-                [(ngModel)]="topic"
+                [(ngModel)]="topic" maxlength="200" [disabled]="isGenerating"
                 placeholder="e.g., Photosynthesis, Calculus, World War II"
                 class="input-field"
                 (keyup.enter)="generateQuiz()"
@@ -61,7 +73,7 @@ interface QuizResult {
                 @for (level of difficultyLevels; track level.value) {
                   <button
                     class="difficulty-btn"
-                    [class.active]="difficulty === level.value"
+                    [class.active]="difficulty === level.value" [attr.aria-pressed]="difficulty === level.value" [disabled]="isGenerating"
                     (click)="difficulty = level.value"
                   >
                     <i [class]="level.icon"></i>
@@ -77,12 +89,12 @@ interface QuizResult {
                 Number of Questions
               </label>
               <div class="question-count">
-                <button class="count-btn" (click)="decrementQuestions()" [disabled]="questionCount <= 3">
-                  <i class="fa-solid fa-minus"></i>
+                <button class="count-btn" (click)="decrementQuestions()" [disabled]="questionCount <= 3 || isGenerating" aria-label="Fewer questions">
+                  <span aria-hidden="true">−</span>
                 </button>
                 <span class="count-display">{{ questionCount }}</span>
-                <button class="count-btn" (click)="incrementQuestions()" [disabled]="questionCount >= 10">
-                  <i class="fa-solid fa-plus"></i>
+                <button class="count-btn" (click)="incrementQuestions()" [disabled]="questionCount >= 10 || isGenerating" aria-label="More questions">
+                  <span aria-hidden="true">+</span>
                 </button>
               </div>
             </div>
@@ -102,7 +114,7 @@ interface QuizResult {
             </button>
 
             @if (errorMessage) {
-              <div class="error-message">
+              <div class="error-message" role="alert">
                 <i class="fa-solid fa-circle-exclamation"></i>
                 {{ errorMessage }}
               </div>
@@ -114,6 +126,7 @@ interface QuizResult {
       <!-- Quiz Phase -->
       @if (quizStarted && !showResults && questions.length > 0) {
         <div class="quiz-container">
+          @if (activeSourceName) { <p class="source-caption">Source supplied: {{ activeSourceName }} · AI-generated questions; verify against your notes.</p> }
           <div class="quiz-progress">
             <div class="progress-bar">
               <div class="progress-fill" [style.width.%]="(currentQuestionIndex / questions.length) * 100"></div>
@@ -901,6 +914,25 @@ interface QuizResult {
         justify-content: center;
       }
     }
+    .page { padding:1rem clamp(.85rem,3vw,2.2rem); }
+    .header { padding:1rem 1.3rem; margin-bottom:1rem; text-align:left; }
+    .header h1 { font-size:clamp(1.65rem,3vw,2.3rem); margin:0 0 .3rem; }
+    .header p { font-size:.9rem; }
+    .setup-card { padding:1.2rem; margin-top:0; }
+    .setup-card h2 { margin:.1rem 0 .25rem; font-size:1.5rem; }
+    .setup-subtitle { margin-bottom:.9rem; }
+    .form-group { margin-bottom:.65rem; }
+    .form-group label { margin-bottom:.35rem; font-size:.85rem; }
+    .input-field { padding:.55rem .8rem; font-size:.95rem; min-height:42px; }
+    .difficulty-options { grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem; }
+    .difficulty-btn { padding:.65rem .4rem; min-height:44px; flex-direction:row; justify-content:center; }
+    .difficulty-btn i { font-size:1rem; }
+    .count-display { font-size:1.3rem; min-width:38px; }
+    .count-btn { width:42px; height:42px; }
+    .generate-btn { padding:.65rem 1rem; }
+    app-study-source { display:block; margin-bottom:.65rem; }
+    .source-caption { font-size:.85rem; color:var(--text-secondary); margin-bottom:.65rem; }
+    @media(max-width:600px) { .setup-card { padding:.85rem; } .difficulty-options { gap:.4rem; } }
   `]
 })
 export class QuizComponent {
@@ -912,6 +944,10 @@ export class QuizComponent {
   quizStarted = false;
   showResults = false;
   errorMessage = '';
+  initialSourceId = '';
+  source: LibraryFile | null = null;
+  activeSourceName = '';
+  private startedAt = 0;
 
   // Quiz data
   questions: QuizQuestion[] = [];
@@ -924,7 +960,14 @@ export class QuizComponent {
     { value: 'hard' as const, label: 'Hard', icon: 'fa-solid fa-bolt' }
   ];
 
-  constructor(private http: HttpClient) {}
+  constructor(private http: HttpClient, route: ActivatedRoute) {
+    this.initialSourceId = route.snapshot.queryParamMap.get('source') || '';
+  }
+  onSourceChange(source: LibraryFile | null): void {
+    this.source = source;
+    this.initialSourceId = source?.id || '';
+    if (source && !this.topic.trim()) this.topic = source.name.replace(/\.[^.]+$/, '').slice(0, 200);
+  }
 
   get currentQuestion(): QuizQuestion {
     return this.questions[this.currentQuestionIndex];
@@ -953,17 +996,23 @@ export class QuizComponent {
     this.errorMessage = '';
 
     try {
-      const response = await this.http.post<{ success: boolean; data?: { questions: QuizQuestion[] }; error?: string }>(
+      const context = this.source ? sourceContext(this.source) : null;
+      const response = await this.http.post<{ success: boolean; data?: { questions: QuizQuestion[]; sourceUsed?: boolean }; error?: string }>(
         `${environment.apiUrl}/api/quiz/generate`,
         {
           topic: this.topic,
           difficulty: this.difficulty,
-          count: this.questionCount
+          count: this.questionCount,
+          ...(context ? { context: context.context } : {})
         }
       ).toPromise();
 
-      if (response?.success && response.data?.questions) {
-        this.questions = response.data.questions;
+      if (context && response?.success && response.data?.sourceUsed !== true) {
+        this.errorMessage = 'This quiz server does not support source-based generation yet. No quiz was started.';
+      } else if (response?.success && validQuestions(response.data?.questions, this.questionCount)) {
+        this.questions = response.data!.questions.map(q => ({...q, userAnswer: undefined}));
+        this.activeSourceName = this.source?.name || '';
+        this.startedAt = Date.now();
         this.quizStarted = true;
         this.currentQuestionIndex = 0;
       } else {
@@ -1003,16 +1052,19 @@ export class QuizComponent {
       score: this.scorePercentage,
       totalQuestions: this.questions.length,
       timestamp: Date.now(),
-      timeTaken: 0 // Could track actual time if needed
+      timeTaken: Math.max(0, Math.round((Date.now() - this.startedAt) / 60000)),
+      sourceName: this.activeSourceName || undefined
     };
 
     const existingHistory = localStorage.getItem('studybuddy_quiz_history');
-    const history = existingHistory ? JSON.parse(existingHistory) : [];
+    let history: unknown[] = [];
+    try { const parsed = JSON.parse(existingHistory || '[]'); if (Array.isArray(parsed)) history = parsed; } catch { return; }
     history.push(quizHistory);
     localStorage.setItem('studybuddy_quiz_history', JSON.stringify(history));
   }
 
   retryQuiz(): void {
+    this.startedAt = Date.now();
     this.questions.forEach(q => q.userAnswer = undefined);
     this.currentQuestionIndex = 0;
     this.showResults = false;
@@ -1025,6 +1077,7 @@ export class QuizComponent {
     this.showResults = false;
     this.quizStarted = false;
     this.topic = '';
+    this.activeSourceName = '';
     this.errorMessage = '';
   }
 

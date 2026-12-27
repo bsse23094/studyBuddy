@@ -5,6 +5,7 @@ import { UserService } from '../../services/user.service';
 import { FlashcardService } from '../../services/flashcard.service';
 import { StorageService } from '../../services/storage.service';
 import { UserProfile, ReviewQueue } from '../../models';
+import { readLibrary } from '../../services/library-source';
 import { WelcomeDialogComponent } from '../../components/welcome-dialog/welcome-dialog.component';
 
 interface DashboardProgress {
@@ -61,7 +62,7 @@ export class HomeComponent implements OnInit {
     this.recentConversations = (await this.storage.getAllConversations())
       .sort((a: any, b: any) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
     const docs = await this.storage.getAllDocuments();
-    this.documentCount = docs.length;
+    this.documentCount = new Set([...docs.map(doc => doc.id), ...readLibrary().map(doc => doc.id)]).size;
     this.hasDocuments = docs.length > 0;
   }
 
@@ -84,7 +85,7 @@ export class HomeComponent implements OnInit {
     if (!this.hasDocuments) {
       return {
         eyebrow: 'Start here', title: 'Build your source library',
-        copy: 'Add notes or a PDF so answers, quizzes, and review can stay grounded in your material.',
+        copy: 'Add text notes to use as AI study material, or keep PDFs for reference.',
         route: '/documents', cta: 'Add study material', icon: 'fa-folder-plus'
       };
     }

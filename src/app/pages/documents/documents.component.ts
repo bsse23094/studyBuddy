@@ -1,21 +1,15 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { RouterLink } from '@angular/router';
+import { isTextSource, LibraryFile, readLibrary } from '../../services/library-source';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 
-interface Document {
-  id: string;
-  name: string;
-  type: string;
-  size: number;
-  uploadDate: Date;
-  content: string;
-  thumbnail?: string;
-}
+interface Document extends LibraryFile { uploadDate: Date; }
 
 @Component({
   selector: 'app-documents',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterLink],
   template: `
     <div class="page">
       <div class="header">
@@ -33,11 +27,13 @@ interface Document {
                    (drop)="onDrop($event)"
                    (dragover)="onDragOver($event)"
                    (dragleave)="onDragLeave($event)"
+                   role="button" tabindex="0" aria-label="Choose files to upload"
+                   (keydown.enter)="fileInput.click()" (keydown.space)="$event.preventDefault(); fileInput.click()"
                    (click)="fileInput.click()">
                 <input #fileInput 
                        type="file" 
                        hidden 
-                       accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png"
+                       accept=".pdf,.txt,.md,.markdown,.doc,.docx,.jpg,.jpeg,.png"
                        (change)="onFileSelect($event)"
                        multiple />
                 
@@ -45,10 +41,10 @@ interface Document {
                   <i class="fa-solid fa-cloud-arrow-up"></i>
                 </div>
                 <h3>Upload Documents</h3>
-                <p>Drag and drop files or click to browse</p>
+                <p>Drop files or browse · text notes can be used in Tutor and Quiz</p>
                 <div class="supported-formats">
                   <span class="format-badge">PDF</span>
-                  <span class="format-badge">TXT</span>
+                  <span class="format-badge">TXT / MD</span>
                   <span class="format-badge">DOC</span>
                   <span class="format-badge">Images</span>
                 </div>
@@ -64,7 +60,7 @@ interface Document {
               }
 
               @if (uploadError) {
-                <div class="error-message">
+                <div class="error-message" role="alert">
                   <i class="fa-solid fa-circle-exclamation"></i>
                   {{ uploadError }}
                 </div>
@@ -89,37 +85,41 @@ interface Document {
                     <i class="fa-solid fa-folder-open"></i>
                   </div>
                   <h3>No Documents Yet</h3>
-                  <p>Upload your first document to get started with AI-powered studying</p>
+                  <p>Add plain-text notes to use them in the tutor or quiz. PDFs and images can be previewed, not read by AI in this version.</p>
                 </div>
               } @else {
                 <div class="documents-grid">
                   @for (doc of documents; track doc.id) {
-                    <div class="document-card" (click)="selectDocument(doc)">
-                      <div class="doc-preview">
+                    <div class="document-card">
+                      <button type="button" class="doc-preview" (click)="selectDocument(doc)" [attr.aria-label]="'Open ' + doc.name">
                         @if (doc.type.startsWith('image/')) {
                           <img [src]="doc.thumbnail" [alt]="doc.name" />
                         } @else if (doc.type === 'application/pdf') {
                           <div class="doc-icon pdf">
                             <i class="fa-solid fa-file-pdf"></i>
                           </div>
-                        } @else if (doc.type.includes('text')) {
-                          <div class="doc-icon text">
-                            <i class="fa-solid fa-file-lines"></i>
-                          </div>
+                        } @else if (canStudy(doc)) {
+                          <div class="note-preview"><span>TEXT NOTE</span><p>{{ doc.content.slice(0,140) }}</p></div>
                         } @else {
                           <div class="doc-icon generic">
                             <i class="fa-solid fa-file"></i>
                           </div>
                         }
-                      </div>
+                      </button>
                       <div class="doc-info">
-                        <h4>{{ doc.name }}</h4>
+                        <h4><button type="button" class="doc-title" (click)="selectDocument(doc)">{{ doc.name }}</button></h4>
                         <div class="doc-meta">
                           <span class="doc-size">{{ formatFileSize(doc.size) }}</span>
                           <span class="doc-date">{{ formatDate(doc.uploadDate) }}</span>
                         </div>
                       </div>
-                      <button class="delete-doc-btn" (click)="deleteDocument(doc.id, $event)">
+                      @if (canStudy(doc)) {
+                        <div class="source-actions">
+                          <a routerLink="/chat" [queryParams]="{source:doc.id}"><i class="fa-solid fa-comment-dots"></i> Ask</a>
+                          <a routerLink="/quiz" [queryParams]="{source:doc.id}"><i class="fa-solid fa-brain"></i> Quiz</a>
+                        </div>
+                      } @else { <p class="preview-only">Preview only</p> }
+                      <button [attr.aria-label]="'Delete ' + doc.name" class="delete-doc-btn" (click)="deleteDocument(doc.id, $event)">
                         <i class="fa-solid fa-trash"></i>
                       </button>
                     </div>
@@ -150,7 +150,7 @@ interface Document {
                 <div class="image-viewer">
                   <img [src]="selectedDocument.thumbnail" [alt]="selectedDocument.name" />
                 </div>
-              } @else if (selectedDocument.type.includes('text')) {
+              } @else if (canStudy(selectedDocument)) {
                 <div class="text-viewer">
                   <pre>{{ selectedDocument.content }}</pre>
                 </div>
@@ -205,6 +205,10 @@ interface Document {
             </div>
 
             <div class="viewer-actions">
+              @if (canStudy(selectedDocument)) {
+                <a class="source-action" routerLink="/chat" [queryParams]="{source:selectedDocument.id}">Ask tutor</a>
+                <a class="source-action" routerLink="/quiz" [queryParams]="{source:selectedDocument.id}">Create quiz</a>
+              }
               <button class="action-btn secondary" (click)="deleteDocument(selectedDocument.id)">
                 <i class="fa-solid fa-trash"></i>
                 Delete Document
@@ -913,6 +917,38 @@ interface Document {
         min-height: 400px;
       }
     }
+    .page { padding:1rem clamp(.85rem,3vw,2.2rem); }
+    .header { padding:1rem 1.3rem; margin-bottom:1rem; text-align:left; }
+    .header h1 { font-size:clamp(1.65rem,3vw,2.3rem); margin:0 0 .3rem; }
+    .header p { font-size:.9rem; }
+    .upload-section { margin-bottom:1.5rem; }
+    .upload-card { padding:1rem 1.25rem; }
+    .upload-icon { font-size:1.7rem; margin:0 0 .4rem; }
+    .upload-card h3 { font-size:1.2rem; margin:0 0 .2rem; }
+    .upload-card p { font-size:.85rem; margin:0 0 .7rem; }
+    .format-badge { font-size:.72rem; padding:.3rem .65rem; }
+    .empty-state { padding:1.5rem 1rem; }
+    .empty-icon { font-size:2rem; margin:0 0 .5rem; }
+    .empty-state h3 { font-size:1.3rem; }
+    .documents-section { padding:1rem; border-radius:0; }
+    .section-header { margin-bottom:1rem; }
+    .section-header h2 { font-size:1.25rem; }
+    .documents-grid { gap:.8rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr)); }
+    .document-card { padding:.85rem; cursor:default; }
+    .doc-preview { width:100%; height:94px; cursor:pointer; border:1px solid rgba(244,240,231,.25); border-radius:0; color:inherit; margin-bottom:.6rem; }
+    .note-preview { display:grid; text-align:left; gap:.3rem; padding:.55rem; width:100%; height:100%; overflow:hidden; }
+    .note-preview span { color:var(--signal); font:700 .68rem var(--font-mono); }
+    .note-preview p { color:var(--text-secondary); line-height:1.25; font-size:.78rem; overflow-wrap:anywhere; }
+    .doc-info { margin-bottom:.6rem; }
+    .doc-info h4 { white-space:normal; }
+    .delete-doc-btn { top:.55rem; right:.55rem; opacity:1; width:30px; height:30px; z-index:1; }
+    .delete-doc-btn::after { content:'×'; font-size:1.15rem; }
+    .delete-doc-btn i { display:none; }
+    .doc-title { background:none; border:0; color:var(--paper); text-align:left; font:inherit; cursor:pointer; overflow-wrap:anywhere; }
+    .source-actions { display:flex; gap:.5rem; padding:.2rem 0 .2rem; }
+    .source-actions a,.source-action { flex:1; display:inline-flex; align-items:center; justify-content:center; gap:.4rem; min-height:42px; padding:.35rem .5rem; border:1px solid var(--paper); color:var(--signal); font-size:.8rem; font-weight:700; }
+    .source-actions a:hover,.source-action:hover { background:var(--signal); color:var(--ink); }
+    .preview-only { padding:0 1rem 1rem; font-size:.8rem; color:var(--text-secondary); }
   `]
 })
 export class DocumentsComponent implements OnInit {
@@ -936,14 +972,10 @@ export class DocumentsComponent implements OnInit {
   }
 
   loadDocuments(): void {
-    const saved = localStorage.getItem('studybuddy_documents');
-    if (saved) {
-      this.documents = JSON.parse(saved).map((d: any) => ({
-        ...d,
-        uploadDate: new Date(d.uploadDate)
-      }));
-    }
+    this.documents = readLibrary().map(d => ({...d, uploadDate: new Date(d.uploadDate)}));
   }
+
+  canStudy(doc: Document): boolean { return isTextSource(doc); }
 
   saveDocuments(): void {
     localStorage.setItem('studybuddy_documents', JSON.stringify(this.documents));
@@ -982,7 +1014,7 @@ export class DocumentsComponent implements OnInit {
   processFiles(files: FileList): void {
     this.uploadError = '';
     
-    if (files.length === 0) return;
+    if (files.length === 0 || this.isUploading) return;
 
     // Check file size (max 10MB per file)
     for (let i = 0; i < files.length; i++) {
@@ -995,7 +1027,9 @@ export class DocumentsComponent implements OnInit {
     this.isUploading = true;
     this.uploadProgress = 0;
 
+    const pending: Document[] = [];
     let processed = 0;
+    let failed = false;
     const total = files.length;
 
     for (let i = 0; i < files.length; i++) {
@@ -1008,34 +1042,41 @@ export class DocumentsComponent implements OnInit {
         const document: Document = {
           id: `doc_${Date.now()}_${i}`,
           name: file.name,
-          type: file.type,
+          type: /\.(txt|md|markdown)$/i.test(file.name) && !file.type ? 'text/plain' : file.type,
           size: file.size,
           uploadDate: new Date(),
           content: content,
           thumbnail: file.type.startsWith('image/') ? content : undefined
         };
 
-        this.documents.unshift(document);
+        if (failed) return;
+        pending.unshift(document);
         processed++;
         this.uploadProgress = Math.round((processed / total) * 100);
 
         if (processed === total) {
-          this.saveDocuments();
-          setTimeout(() => {
+          const next = [...pending, ...this.documents];
+          try {
+            localStorage.setItem('studybuddy_documents', JSON.stringify(next));
+            this.documents = next;
+          } catch {
+            this.uploadError = 'The browser could not save these files. Existing documents are unchanged. Try a smaller file.';
+          } finally {
             this.isUploading = false;
             this.uploadProgress = 0;
-          }, 500);
+          }
         }
       };
 
       reader.onerror = () => {
+        failed = true;
         this.uploadError = `Failed to read file "${file.name}"`;
         this.isUploading = false;
       };
 
       if (file.type.startsWith('image/')) {
         reader.readAsDataURL(file);
-      } else if (file.type.includes('text')) {
+      } else if (file.type.startsWith('text/') || /\.(txt|md|markdown)$/i.test(file.name)) {
         reader.readAsText(file);
       } else {
         reader.readAsDataURL(file);
@@ -1084,9 +1125,12 @@ export class DocumentsComponent implements OnInit {
     if (!this.selectedDocument) return;
 
     const link = document.createElement('a');
-    link.href = this.selectedDocument.content;
+    const objectUrl = this.canStudy(this.selectedDocument)
+      ? URL.createObjectURL(new Blob([this.selectedDocument.content], {type: 'text/plain'})) : null;
+    link.href = objectUrl || this.selectedDocument.content;
     link.download = this.selectedDocument.name;
     link.click();
+    if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 
   formatFileSize(bytes: number): string {

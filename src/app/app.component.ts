@@ -58,11 +58,14 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   }
 
   toggleMobileMenu() {
-    this.isMobileMenuOpen = !this.isMobileMenuOpen;
+    if (this.isMobileMenuOpen) this.closeMobileMenu();
+    else { this.isMobileMenuOpen = true; setTimeout(() => document.querySelector<HTMLButtonElement>('.mobile-menu-panel .close-btn')?.focus()); }
   }
 
   closeMobileMenu() {
+    const wasOpen = this.isMobileMenuOpen;
     this.isMobileMenuOpen = false;
+    if (wasOpen) document.querySelector<HTMLButtonElement>('.hamburger-btn')?.focus();
   }
 
   openCommandPalette(): void {
@@ -87,6 +90,12 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       this.isCommandPaletteOpen ? this.closeCommandPalette() : this.openCommandPalette();
     }
 
+    if (event.key === 'Tab' && this.isMobileMenuOpen) {
+      const focusable = Array.from(document.querySelectorAll<HTMLElement>('.mobile-menu-panel button, .mobile-menu-panel a'));
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }
     if (event.key === 'Escape') {
       this.closeCommandPalette();
       this.closeMobileMenu();

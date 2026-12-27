@@ -350,3 +350,11 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.mobile-quick-nav { display:none; }
+.nav-link { color:var(--text-secondary); font-size:.72rem; padding:.55rem .5rem; letter-spacing:0; }
+@media (max-width:1100px) {
+  .mobile-quick-nav { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); border-bottom:1px solid var(--paper-muted); background:#111; }
+  .mobile-quick-nav a { text-align:center; padding:.65rem .15rem; min-height:44px; font:600 .75rem var(--font-body); color:var(--text-secondary); }
+  .mobile-quick-nav a.active { color:var(--ink); background:var(--signal); }
+}

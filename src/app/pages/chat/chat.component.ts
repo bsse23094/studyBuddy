@@ -1,28 +1,32 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
+import { StudySourceComponent } from '../../components/study-source/study-source.component';
+import { LibraryFile, sourceContext } from '../../services/library-source';
 import { ChatService } from '../../services/chat.service';
 import { Conversation, Message } from '../../models';
 import { Subscription } from 'rxjs';
 import { marked } from 'marked';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+
 import katex from 'katex';
 
 @Component({
   selector: 'app-chat',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, StudySourceComponent],
   template: `
     <div class="chat-page">
       <div class="chat-header">
         <div class="header-content">
           <h1><i class="fas fa-comment-dots"></i> AI Tutor</h1>
-          <p>Ask questions, get step-by-step solutions, and learn with AI-powered assistance</p>
+          <p>Ask a question, work through a problem, or test your understanding.</p>
+          <button type="button" class="new-thread" (click)="newConversation()" [disabled]="isLoading">New conversation</button>
         </div>
       </div>
       
       <div class="chat-container">
-        <div class="message-area" #messageArea>
+        <div class="message-area" #messageArea role="log" aria-live="polite" data-lenis-prevent>
           @if (messages.length === 0) {
             <div class="placeholder">
               <div class="placeholder-icon">
@@ -43,7 +47,7 @@ import katex from 'katex';
                 </div>
                 <div class="message-content">
                   <div class="message-text" [innerHTML]="renderMarkdown(message.content)"></div>
-                  <div class="message-time">{{ formatTime(message.timestamp) }}</div>
+                  <div class="message-time">{{ formatTime(message.timestamp) }} @if (message.meta?.sourceName) { · Source supplied: {{ message.meta?.sourceName }} }</div>
                 </div>
               </div>
             }
@@ -63,11 +67,13 @@ import katex from 'katex';
         </div>
         
         <div class="composer-area">
+          <app-study-source [initialSourceId]="initialSourceId" [disabled]="isLoading" (sourceChange)="source = $event" />
           <div class="mode-selector">
             <button 
               *ngFor="let mode of modes" 
               class="mode-btn"
               [class.active]="selectedMode === mode.value"
+              [attr.aria-pressed]="selectedMode === mode.value"
               (click)="selectedMode = mode.value"
               [disabled]="isLoading">
               <i [class]="mode.icon"></i> {{ mode.label }}
@@ -80,20 +86,22 @@ import katex from 'katex';
               (keydown.enter)="onEnterPress($any($event))"
               [disabled]="isLoading"
               placeholder="Type your question here..."
-              rows="3"
+              aria-label="Your question" maxlength="5000"
+              rows="2"
               class="chat-input"></textarea>
             <button 
-              class="send-btn"
+              class="send-btn" aria-label="Send question"
               (click)="sendMessage()"
               [disabled]="!userInput.trim() || isLoading">
               @if (isLoading) {
                 <span class="spinner"></span>
               } @else {
-                <i class="fas fa-paper-plane"></i>
+                <span>Send</span>
               }
             </button>
           </div>
           
+          @if (errorMessage) { <p class="chat-error" role="alert">{{ errorMessage }}</p> }
           <div class="hint">
             <i class="fas fa-lightbulb"></i> <strong>{{ selectedModeLabel }}</strong>: {{ selectedModeHint }}
           </div>
@@ -590,6 +598,41 @@ import katex from 'katex';
         font-size: 2rem;
       }
     }
+    .chat-header::after { display:none; }
+    .chat-header { padding: .85rem clamp(1rem, 3vw, 2.5rem); }
+    .header-content { position:relative; padding-right:130px; }
+    .header-content h1 { font-size:clamp(1.6rem,3vw,2.2rem); margin:0 0 .2rem; }
+    .header-content h1 i { font-size:1.3rem; }
+    .header-content p { font-size:.88rem; line-height:1.3; }
+    .new-thread { position:absolute; right:0; top:0; padding:.6rem .7rem; min-height:42px; border:2px solid var(--ink); background:var(--signal); color:var(--ink); font:700 .75rem var(--font-mono); cursor:pointer; }
+    .chat-container { height:calc(100dvh - 164px); min-height:430px; flex:none; padding: .8rem clamp(.75rem, 3vw, 2rem); gap:.75rem; }
+    .message-area { min-height:0; margin:0; padding:1rem; border-radius:0; border-color:rgba(244,240,231,.3); overscroll-behavior:contain; }
+    .placeholder { padding:clamp(.9rem,4vh,2rem) .5rem; }
+    .placeholder-icon { margin-bottom:.5rem; }
+    .placeholder-icon i { font-size:1.8rem; }
+    .placeholder h3 { font-size:1.2rem; margin:0 0 .3rem; }
+    .placeholder p { font-size:.87rem; color:var(--text-secondary); opacity:1; }
+    .composer-area { flex-shrink:0; border-radius:0; padding:.8rem; border:1px solid rgba(244,240,231,.35); display:grid; gap:.55rem; }
+    .mode-selector { margin:0; gap:.4rem; }
+    .mode-btn { min-height:38px; padding:.5rem .65rem; }
+    .input-container { gap:.5rem; }
+    .chat-input { min-width:0; min-height:56px; padding:.55rem .7rem; }
+    .send-btn { background:var(--signal); min-width:52px; padding:0 .8rem; border-radius:0; }
+    .hint { margin:0; padding:.15rem .25rem; line-height:1.3; font-size:.75rem; }
+    .chat-error { color:#f9adad; margin:0; font-size:.8rem; }
+    @media(max-width:600px) {
+      .chat-header { padding:.75rem; }
+      .header-content { padding-right:0; }
+      .header-content p { display:none; }
+      .new-thread { top:0; font-size:.63rem; min-height:36px; }
+      .chat-container { height:calc(100dvh - 182px); min-height:430px; padding:.55rem; gap:.4rem; }
+      .composer-area { padding:.55rem; gap:.4rem; }
+      .mode-btn { font-size:.65rem !important; padding:.45rem .55rem; min-height:36px; }
+      .message-area { padding:.65rem; }
+      .message { gap:.5rem; }
+      .message-avatar { width:30px; height:30px; }
+      .message-content { min-width:0; overflow-wrap:anywhere; }
+    }
   `]
 })
 export class ChatComponent implements OnInit, OnDestroy {
@@ -598,6 +641,9 @@ export class ChatComponent implements OnInit, OnDestroy {
   isLoading = false;
   selectedMode: 'explain' | 'solve' | 'hint' | 'quiz' = 'explain';
   private lastRequestTime = 0;
+  initialSourceId = '';
+  source: LibraryFile | null = null;
+  errorMessage = '';
   
   modes = [
     { value: 'explain' as const, label: 'Explain', icon: 'fas fa-lightbulb', hint: 'Get detailed explanations of concepts' },
@@ -610,7 +656,7 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   constructor(
     private chatService: ChatService,
-    private sanitizer: DomSanitizer
+    private route: ActivatedRoute
   ) {
     // Configure marked options
     marked.setOptions({
@@ -620,16 +666,24 @@ export class ChatComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.initialSourceId = this.route.snapshot.queryParamMap.get('source') || '';
     this.subscription = this.chatService.currentConversation$.subscribe(conversation => {
-      if (conversation) {
-        this.messages = conversation.messages;
-        setTimeout(() => this.scrollToBottom(), 100);
-      }
+      this.messages = conversation?.messages || [];
+      setTimeout(() => this.scrollToBottom(), 100);
     });
+    const conversationId = this.route.snapshot.queryParamMap.get('id');
+    if (conversationId) void this.chatService.loadConversation(conversationId);
+    else if (this.initialSourceId) void this.chatService.clearCurrentConversation();
   }
 
   ngOnDestroy(): void {
     this.subscription?.unsubscribe();
+  }
+
+  async newConversation(): Promise<void> {
+    this.userInput = '';
+    this.errorMessage = '';
+    await this.chatService.clearCurrentConversation();
   }
 
   async sendMessage(): Promise<void> {
@@ -646,14 +700,19 @@ export class ChatComponent implements OnInit, OnDestroy {
     const content = this.userInput;
     this.userInput = '';
     this.isLoading = true;
+    this.errorMessage = '';
 
     try {
-      await this.chatService.sendMessage(content, {
+      const context = this.source ? sourceContext(this.source) : null;
+      const response = await this.chatService.sendMessage(content, {
         mode: this.selectedMode,
         level: 'college',
         stream: false
-      });
+      }, context && this.source ? { name: this.source.name, text: context.context } : undefined);
+      if (response.meta?.error) { this.userInput = content; this.errorMessage = 'The tutor could not answer. Your question is ready to retry.'; }
     } catch (error) {
+      this.userInput = content;
+      this.errorMessage = 'Could not send the question. Please try again.';
       console.error('Error sending message:', error);
     } finally {
       this.isLoading = false;
@@ -674,7 +733,7 @@ export class ChatComponent implements OnInit, OnDestroy {
     return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   }
 
-  renderMarkdown(content: string): SafeHtml {
+  renderMarkdown(content: string): string {
     // First, handle inline and block math formulas
     let processed = content;
     
@@ -700,7 +759,7 @@ export class ChatComponent implements OnInit, OnDestroy {
     
     // Then render markdown
     const html = marked.parse(processed) as string;
-    return this.sanitizer.bypassSecurityTrustHtml(html);
+    return html; // Angular sanitizes untrusted model and note content in the template.
   }
 
   get selectedModeLabel(): string {

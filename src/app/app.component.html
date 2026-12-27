@@ -41,7 +41,7 @@
     </ul>
 
     <div class="nav-actions desktop-actions">
-      <span class="system-status"><i></i> Local-first</span>
+      <span class="system-status"><i></i> Local workspace</span>
       <button class="command-trigger" type="button" (click)="openCommandPalette()" aria-label="Open quick navigation">
         <i class="fa-solid fa-magnifying-glass"></i>
         <span>Find anything</span>
@@ -56,7 +56,7 @@
         class="hamburger-btn" 
         (click)="toggleMobileMenu()"
         [class.active]="isMobileMenuOpen"
-        aria-label="Toggle mobile menu">
+        type="button" [attr.aria-expanded]="isMobileMenuOpen" aria-controls="mobile-study-menu" aria-label="Toggle mobile menu">
         <span></span>
         <span></span>
         <span></span>
@@ -64,6 +64,13 @@
     </div>
   </nav>
 
+  <nav class="mobile-quick-nav" aria-label="Study tools">
+    <a routerLink="/home" routerLinkActive="active" ariaCurrentWhenActive="page">Today</a>
+    <a routerLink="/chat" routerLinkActive="active" ariaCurrentWhenActive="page">Tutor</a>
+    <a routerLink="/quiz" routerLinkActive="active" ariaCurrentWhenActive="page">Quiz</a>
+    <a routerLink="/flashcards" routerLinkActive="active" ariaCurrentWhenActive="page">Recall</a>
+    <a routerLink="/documents" routerLinkActive="active" ariaCurrentWhenActive="page">Library</a>
+  </nav>
   <div class="accent-rule" aria-hidden="true"><span></span></div>
 
   <!-- Mobile Menu Overlay -->
@@ -73,7 +80,7 @@
   </div>
 
   <!-- Mobile Menu Panel -->
-  <nav class="mobile-menu-panel" [class.open]="isMobileMenuOpen" role="navigation" aria-label="Mobile navigation">
+  <nav id="mobile-study-menu" class="mobile-menu-panel" [class.open]="isMobileMenuOpen" [attr.inert]="isMobileMenuOpen ? null : ''" [attr.aria-hidden]="!isMobileMenuOpen" role="navigation" aria-label="Mobile navigation">
     <div class="mobile-menu-header">
       <div class="mobile-menu-title"><small>StudyBuddy / Menu</small><strong>Where to next?</strong></div>
       <button class="close-btn" (click)="closeMobileMenu()" aria-label="Close menu">
@@ -145,7 +152,7 @@
             <div class="command-empty">No match. Try “focus”, “quiz”, or “library”.</div>
           }
         </div>
-        <footer class="command-footer"><span><kbd>↵</kbd> Open</span><span><kbd>↑↓</kbd> Browse</span><span>Your data stays on this device</span></footer>
+        <footer class="command-footer"><span><kbd>↵</kbd> Open</span><span><kbd>↑↓</kbd> Browse</span><span>Notes stay local until used in an AI request</span></footer>
       </section>
     </div>
   }

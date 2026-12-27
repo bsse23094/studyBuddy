@@ -56,7 +56,8 @@ export class ChatService {
 
   async sendMessage(
     content: string, 
-    options: ChatOptions
+    options: ChatOptions,
+    source?: { name: string; text: string }
   ): Promise<Message> {
     let conversation = this.currentConversationSubject.value;
     
@@ -72,11 +73,18 @@ export class ChatService {
       timestamp: new Date().toISOString(),
       meta: {
         mode: options.mode,
-        level: options.level
+        level: options.level,
+        sourceName: source?.name
       }
     };
 
-    conversation.messages.push(userMessage);
+    const latest = conversation.messages[conversation.messages.length - 1];
+    const previous = [...conversation.messages].reverse().find(message => !message.meta?.error);
+    const retrying = latest?.meta?.error && previous?.role === 'user' &&
+      previous.content === content && previous.meta?.sourceName === source?.name &&
+      previous.meta?.mode === options.mode;
+    if (!retrying) conversation.messages.push(userMessage);
+    if (conversation.title === 'New Conversation') conversation.title = this.generateTitle(content);
     conversation.updatedAt = new Date().toISOString();
 
     // Save conversation state
@@ -86,8 +94,9 @@ export class ChatService {
     // Build chat request
     const request: ChatRequest = {
       conversationId: conversation.id,
-      messages: conversation.messages,
-      options
+      messages: conversation.messages.filter(message => !message.meta?.error),
+      options,
+      ...(source ? { context: source.text } : {})
     };
 
     try {

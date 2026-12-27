@@ -36,7 +36,6 @@ export class ApiService {
       `${this.apiBaseUrl}/chat`,
       request
     ).pipe(
-      retry(2),
       catchError(this.handleError)
     );
   }

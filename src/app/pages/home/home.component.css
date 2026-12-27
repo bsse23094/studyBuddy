@@ -113,3 +113,52 @@
   .empty-thread .button { grid-column: 1 / -1; }
   .workflow-strip ol { grid-template-columns: 1fr; }
 }
+
+/* A workspace, not a marketing landing page. */
+.hero { min-height: 0; padding-block: clamp(2rem, 4vw, 3.5rem); align-items: center; gap: clamp(1.5rem, 4vw, 4rem); }
+.hero::after { display: none; }
+.eyebrow { margin-bottom: 1.2rem; font-size: .72rem; }
+.hero h1 { font-size: clamp(3rem, 5.8vw, 6rem); line-height: .86; letter-spacing: -.075em; }
+.hero-copy > p { margin-top: 1.2rem; font-size: 1rem; }
+.hero-actions { margin-top: 1.3rem; }
+.today-panel { min-width: 0; padding: 1rem; }
+.today-time { padding: .9rem 0 .65rem; }
+.today-time strong { font-size: clamp(3rem, 4.8vw, 4.5rem); }
+.today-panel > p { margin: .65rem 0 .8rem; }
+.today-stats span { font-size: .62rem; }
+.dashboard-section { padding-block: clamp(1.8rem, 4vw, 3.2rem); }
+.section-heading { margin-bottom: 1.25rem; padding-bottom: .75rem; }
+.section-index { margin-bottom: .55rem; font-size: .66rem; }
+.section-heading h2 { font-size: clamp(1.6rem, 3vw, 2.8rem); line-height: .95; }
+.priority-card { padding: 1rem; gap: 1rem; box-shadow: 5px 5px 0 var(--signal); }
+.priority-icon { width: 56px; font-size: 1.35rem; }
+.priority-copy h3 { font-size: clamp(1.25rem, 2.4vw, 2rem); }
+.priority-copy p { font-size: .87rem; }
+.tool-card { min-height: 195px; padding: 1.2rem; }
+.tool-card > i { margin: .5rem 0 0; font-size: 1.7rem; }
+.tool-card h3 { margin: .8rem 0 .4rem; }
+.tool-link { margin: auto 0 0; padding-top: .9rem; font-size: .69rem; }
+.evidence-grid article { min-height: 140px; }
+.activity-row { min-height: 80px; }
+@media (max-width: 680px) {
+  .hero { padding-block: 1.65rem 1.8rem; gap: 1.3rem; }
+  .hero h1 { font-size: clamp(2.6rem, 11vw, 4rem); }
+  .hero-copy > p { margin-top: .85rem; }
+  .hero-actions { margin-top: 1rem; gap: .6rem; }
+  .button { min-height: 44px; font-size: .65rem; }
+  .today-panel { box-shadow: 4px 4px 0 var(--signal); }
+  .section-heading { gap: .4rem; }
+  .priority-card { gap: .75rem; }
+  .priority-cta { min-width: 0; }
+  .tool-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .tool-card { min-height: 190px; padding: .75rem; }
+  .tool-card h3 { font-size: 1.1rem; }
+  .tool-card p { font-size: .8rem; }
+}
+@media (min-width:981px) {
+  .hero { padding-block: 2rem; }
+  .priority-section { padding-block:1.35rem 1.7rem; }
+  .priority-section .section-heading { margin-bottom:.8rem; padding-bottom:.55rem; }
+}
+
+.priority-section .section-heading h2,.activity-section .section-heading h2,.evidence-section .section-heading h2 { color:var(--ink); }

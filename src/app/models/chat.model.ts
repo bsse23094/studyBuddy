@@ -16,6 +16,7 @@ export interface MessageMeta {
   modelUsed?: string;
   confidence?: number;
   error?: boolean | string;
+  sourceName?: string;
 }
 
 export interface SourceReference {
@@ -41,6 +42,7 @@ export interface ChatRequest {
   conversationId?: string | null;
   messages: Message[];
   options: ChatOptions;
+  context?: string;
 }
 
 export interface ChatOptions {
