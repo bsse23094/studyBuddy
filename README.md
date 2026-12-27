@@ -2,14 +2,14 @@
 
 > **Your intelligent study companion for smarter, more effective learning**
 
-[![Angular](https://img.shields.io/badge/Angular-17+-DD0031?style=for-the-badge&logo=angular)](https://angular.io/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5+-3178C6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
+[![Angular](https://img.shields.io/badge/Angular-19.2-DD0031?style=for-the-badge&logo=angular)](https://angular.io/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare_Workers-F38020?style=for-the-badge&logo=cloudflare)](https://workers.cloudflare.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
 **Live Demo:** [https://bsse23094.github.io/studyBuddy/](https://bsse23094.github.io/studyBuddy/)
 
-StudyBuddy is a comprehensive, AI-powered educational platform that revolutionizes the way students learn. Built with Angular 17+ and powered by cutting-edge AI technologies, it provides an all-in-one study environment with intelligent tutoring, adaptive quizzes, smart flashcards, document management, focus timers, and detailed progress tracking.
+StudyBuddy is a comprehensive, AI-powered educational platform that revolutionizes the way students learn. Built with Angular 19.2 and powered by cutting-edge AI technologies, it provides an all-in-one study environment with intelligent tutoring, adaptive quizzes, smart flashcards, document management, focus timers, and detailed progress tracking.
 
 ---
 
@@ -866,13 +866,12 @@ async function checkRateLimit(userId: string, env: Env): Promise<boolean> {
 ## 🚀 Installation & Setup
 
 ### Prerequisites
-- Node.js 18+ and npm
-- Angular CLI 17+
+- Node.js 22.x and npm (compatible with Angular 19.2)
 - Git
-- Cloudflare account (for deployment)
-- Google AI API key (for Gemini)
+- Use the project-local Angular CLI installed from the lockfile; no global CLI is required.
+- Cloudflare account and a Gemini API key only for an independently configured backend.
 
-### Frontend Architecture (Angular 17+)
+### Frontend Architecture (Angular 19.2)
 
 ```
 studyBuddy/
@@ -1037,178 +1036,53 @@ studyBuddy/
 **API Integration:**
 
 ### Prerequisites
-- Node.js 18+ and npm
-- Angular CLI 17+
+- Node.js 22.x and npm (compatible with Angular 19.2)
 - Git
-- Cloudflare account (for deployment)
-- Google AI API key (for Gemini)
+- Use the project-local Angular CLI installed from the lockfile; no global CLI is required.
+- Cloudflare account and a Gemini API key only for an independently configured backend.
 
 ### Local Development Setup
 
-1. **Clone the repository**
+From a fresh checkout, install the locked frontend and Worker dependencies. Avoid reusing any committed or machine-specific dependency/cache directories.
+
 ```bash
 git clone https://github.com/bsse23094/studyBuddy.git
 cd studyBuddy
-```
-
-2. **Install frontend dependencies**
-```bash
-npm install
-```
-
-3. **Install worker dependencies**
-```bash
+npm ci --ignore-scripts --no-audit --no-fund
 cd worker
-npm install
+npm ci --ignore-scripts --no-audit --no-fund
+npm run typecheck
 cd ..
+npm run build -- --optimization=false --progress=false
 ```
 
-4. **Configure environment variables**
+Verified on a clean source snapshot with Node.js 22.24.0: both lockfile installs, Worker TypeScript check and the optimization-disabled Angular compile succeeded. The compile reported bundle and style budget warnings. This does not establish an optimized production build, browser/API behavior, or passing Worker tests.
 
-Create `.env` file in root:
-```env
-GEMINI_API_KEY=your_api_key_here
-CLOUDFLARE_ACCOUNT_ID=your_account_id
-CLOUDFLARE_API_TOKEN=your_api_token
-```
+Start the frontend with `npm start` (normally http://localhost:4200/). The checked-in frontend environment configurations point to a hosted Worker, not a local one. Use synthetic/demo data only unless you deliberately configure a backend you control. Do not put secrets in browser code, a committed .env file, or the repository.
 
-Create `worker/.dev.vars` file:
-```env
-GEMINI_API_KEY=your_api_key_here
-```
+To test your own Worker, separately configure the required Cloudflare bindings and a local `worker/.dev.vars` with your own provider key, then run `npm run dev` from `worker/`. Explicitly point the frontend at that Worker before testing an end-to-end flow. The default local Worker port is usually 8787.
 
-5. **Start development servers**
+### Build and checks
 
-Frontend (Angular):
-```bash
-ng serve
-```
-Navigate to `http://localhost:4200/`
-
-Backend (Cloudflare Worker):
-```bash
-cd worker
-npm run dev
-```
-Worker runs on `http://localhost:8787`
-
-### Building for Production
-
-**Frontend Build:**
-```bash
-ng build --configuration production --base-href=/studyBuddy/
-```
-
-Output: `dist/study-buddy/browser/`
-
-**Worker Build:**
-```bash
-cd worker
-npm run build
-```
-
-Output: `worker/dist/`
+- Frontend: `npm run build` uses the project-local Angular CLI. The optimization-disabled command above is the verified compile.
+- Worker: `npm run typecheck` is the verified check; the package has dev, deploy, typecheck and test scripts but no build script. The test script references Vitest, which is not installed by the current lockfile. Do not claim Worker tests passed.
+- Review dependencies and hosted endpoints before running with real data. Angular 19.2 is outside its support window; plan framework upgrades separately.
 
 ---
 
 ## 📦 Deployment
 
-### Frontend Deployment (GitHub Pages)
+### Deployment workflows
 
-1. **Build the application**
-```bash
-ng build --configuration production --base-href=/studyBuddy/
-```
+The current repository contains three manually triggered GitHub Actions workflows:
 
-2. **Deploy to GitHub Pages**
-```bash
-npx angular-cli-ghpages --dir=dist/study-buddy/browser
-```
+- `.github/workflows/deploy-ui.yml` — Angular UI deployment.
+- `.github/workflows/deploy-worker.yml` — Cloudflare Worker deployment.
+- `.github/workflows/test.yml` — repository test workflow.
 
-Or use GitHub Actions (`.github/workflows/deploy.yml`):
-```yaml
-name: Deploy to GitHub Pages
+These are configured with `workflow_dispatch`, not automatic deployment on every push. The checked-in workflows use Node.js 18; review their runtime version against the actual Angular and Worker dependencies before triggering a deployment. Validate the production build, output path, Cloudflare bindings and secret configuration in an isolated environment first. Do not copy credentials into source control.
 
-on:
-  push:
-    branches: [ main ]
-
-jobs:
-  build-and-deploy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
-        with:
-          node-version: '18'
-      
-      - name: Install dependencies
-        run: npm ci
-      
-      - name: Build
-        run: npm run build -- --base-href=/studyBuddy/
-      
-      - name: Deploy
-        uses: JamesIves/github-pages-deploy-action@v4
-        with:
-          branch: gh-pages
-          folder: dist/study-buddy/browser
-```
-
-**Live URL:** https://bsse23094.github.io/studyBuddy/
-
-### Backend Deployment (Cloudflare Workers)
-
-1. **Configure `worker/wrangler.toml`**
-```toml
-name = "studybuddy-worker"
-main = "src/index.ts"
-compatibility_date = "2024-01-01"
-
-[env.production]
-workers_dev = false
-route = "https://studybuddy-worker.bsse23094.workers.dev/*"
-
-[[kv_namespaces]]
-binding = "QUIZ_STORAGE"
-id = "your_kv_namespace_id"
-
-[[kv_namespaces]]
-binding = "DOCUMENT_METADATA"
-id = "your_kv_namespace_id"
-
-[[r2_buckets]]
-binding = "DOCUMENT_STORAGE"
-bucket_name = "studybuddy-documents"
-
-[vars]
-ENVIRONMENT = "production"
-```
-
-2. **Deploy worker**
-```bash
-cd worker
-npx wrangler deploy
-```
-
-**Live URL:** https://studybuddy-worker.bsse23094.workers.dev
-
-### Environment Configuration
-
-**Production Environment Variables:**
-- `GEMINI_API_KEY`: Google AI API key (secret)
-- `VECTOR_DB_URL`: Vector database endpoint
-- `EMBEDDING_MODEL`: Model for text embeddings
-- `ALLOWED_ORIGINS`: CORS allowed origins
-
-**Cloudflare Bindings:**
-- `QUIZ_STORAGE`: KV namespace for quiz data
-- `DOCUMENT_METADATA`: KV namespace for document metadata
-- `DOCUMENT_STORAGE`: R2 bucket for file storage
-- `RATE_LIMITER`: KV namespace for rate limiting
-- `VECTOR_DB`: Vector database binding
+This README documents local compile/typecheck results only; no new deployment was performed.
 
 ---
 
@@ -1292,13 +1166,13 @@ npx wrangler deploy
 ## 🛠️ Technologies Used
 
 ### Frontend
-- **Angular 17.3+** - Modern web framework
+- **Angular 19.2** - Modern web framework
   - Standalone components
   - Signals for reactivity
   - Lazy loading routes
   - Service workers for PWA
 
-- **TypeScript 5.4+** - Type-safe development
+- **TypeScript 5.7** - Type-safe development
   - Strict mode enabled
   - ES2022 target
   - Path aliases for clean imports
