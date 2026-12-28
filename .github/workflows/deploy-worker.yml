@@ -1,37 +1,41 @@
 name: Deploy Worker to Cloudflare
 
 on:
-  # Disabled automatic deployment - deploy manually with: npm run deploy
-  # push:
-  #   branches:
-  #     - main
-  #   paths:
-  #     - 'worker/**'
-  workflow_dispatch:  # Only manual trigger
+  workflow_dispatch:
+    inputs:
+      provider_binding_verified:
+        description: 'Existing Cloudflare Worker GEMINI_API_KEY secret binding and billing limits verified'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
+  verify:
+    uses: ./.github/workflows/test.yml
+
   deploy:
+    needs: verify
+    if: inputs.provider_binding_verified == true
     runs-on: ubuntu-latest
     name: Deploy Cloudflare Worker
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '18'
-
-      - name: Install dependencies
+          node-version: '22.24.0'
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
         working-directory: ./worker
-        run: npm ci
-
-      - name: Deploy to Cloudflare Workers
-        uses: cloudflare/wrangler-action@v3
+      # The Worker reads GEMINI_API_KEY from its existing Cloudflare secret
+      # binding. Do not inject unrelated OPENROUTER_API_KEY or rotate secrets.
+      # Verify the binding in Cloudflare separately before manual deployment.
+      - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: './worker'
           command: deploy
-        env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

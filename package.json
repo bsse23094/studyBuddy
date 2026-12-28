@@ -7,7 +7,8 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
-    "deploy": "ng build --configuration production --base-href=/studyBuddy/ && npx angular-cli-ghpages --dir=dist/study-buddy/browser --repo=https://github.com/bsse23094/studyBuddy.git"
+    "deploy": "npm run build:pages && npx angular-cli-ghpages --dir=dist/study-buddy/browser --repo=https://github.com/bsse23094/studyBuddy.git",
+    "build:pages": "ng build --configuration production --base-href=/studyBuddy/ && node scripts/prepare-pages.mjs"
   },
   "private": true,
   "dependencies": {

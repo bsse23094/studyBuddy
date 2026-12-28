@@ -13,140 +13,46 @@ import { RouterLink } from '@angular/router';
           <i class="fa-solid fa-shield-halved"></i>
         </div>
         <h1>Privacy Policy</h1>
-        <p class="last-updated">Last Updated: November 3, 2025</p>
+        <p class="last-updated">Data handling for the current preview</p>
       </div>
 
       <div class="content-section">
         <div class="intro">
-          <p>
-            At StudyBuddy, we take your privacy seriously. This Privacy Policy explains how we collect, 
-            use, disclose, and safeguard your information when you use our AI-powered study platform.
-          </p>
+          <p>StudyBuddy uses browser-local storage for study materials and progress, with optional online AI features. This notice describes the current app's data handling. Do not submit confidential or sensitive information to its AI tools.</p>
         </div>
 
         <section class="policy-section">
-          <h2><i class="fa-solid fa-database"></i> Information We Collect</h2>
+          <h2><i class="fa-solid fa-database"></i> Stored in Your Browser</h2>
           <div class="policy-content">
-            <h3>Personal Information</h3>
             <ul>
-              <li>Email address and account credentials</li>
-              <li>Name and profile information</li>
-              <li>Usage data and preferences</li>
-              <li>Study materials and documents you upload</li>
-            </ul>
-
-            <h3>Automatically Collected Information</h3>
-            <ul>
-              <li>Browser type and version</li>
-              <li>Device information and operating system</li>
-              <li>IP address and location data</li>
-              <li>Session duration and interaction patterns</li>
+              <li>Display name, preferences, study materials, chat history, quiz checkpoints and results, recall decks, focus timers, routines and progress are stored in browser-local storage or IndexedDB.</li>
+              <li>No account sign-in or cross-device synchronization is implemented in this version. Local records are not application-level encrypted or automatically backed up.</li>
+              <li>PDF and image files can be kept for reference. The source-aware AI picker currently accepts readable text notes, not PDF or image extraction.</li>
             </ul>
           </div>
         </section>
 
         <section class="policy-section">
-          <h2><i class="fa-solid fa-gears"></i> How We Use Your Information</h2>
+          <h2><i class="fa-solid fa-share-nodes"></i> Online AI and External Requests</h2>
           <div class="policy-content">
-            <p>We use the collected information for the following purposes:</p>
-            <ul>
-              <li><strong>Service Delivery:</strong> To provide and maintain our AI-powered study tools</li>
-              <li><strong>Personalization:</strong> To customize your learning experience and recommendations</li>
-              <li><strong>Communication:</strong> To send you updates, notifications, and support messages</li>
-              <li><strong>Analytics:</strong> To understand usage patterns and improve our platform</li>
-              <li><strong>Security:</strong> To protect against fraud and unauthorized access</li>
-              <li><strong>AI Training:</strong> To improve our AI models (anonymized data only)</li>
-            </ul>
-          </div>
-        </section>
-
-        <section class="policy-section">
-          <h2><i class="fa-solid fa-share-nodes"></i> Data Sharing and Disclosure</h2>
-          <div class="policy-content">
-            <p>We do not sell your personal information. We may share your data with:</p>
-            <ul>
-              <li><strong>AI Service Providers:</strong> Third-party AI services (OpenAI, Google) to power our features</li>
-              <li><strong>Cloud Services:</strong> Secure cloud storage providers for data hosting</li>
-              <li><strong>Analytics Partners:</strong> To understand platform usage (anonymized data)</li>
-              <li><strong>Legal Requirements:</strong> When required by law or to protect our rights</li>
-            </ul>
-            <div class="info-box">
-              <i class="fa-solid fa-circle-info"></i>
-              <p>All third-party services are carefully vetted and comply with strict data protection standards.</p>
-            </div>
-          </div>
-        </section>
-
-        <section class="policy-section">
-          <h2><i class="fa-solid fa-lock"></i> Data Security</h2>
-          <div class="policy-content">
-            <p>We implement industry-standard security measures to protect your data:</p>
-            <ul>
-              <li>End-to-end encryption for data transmission</li>
-              <li>Secure encrypted storage for all user data</li>
-              <li>Regular security audits and vulnerability assessments</li>
-              <li>Access controls and authentication protocols</li>
-              <li>Automatic backups and disaster recovery systems</li>
-            </ul>
+            <p>When you request an AI response or generation, the relevant prompt, conversation history or generation inputs are sent over HTTPS to StudyBuddy's Cloudflare Worker, which forwards model inputs to Google's Gemini API. If you select a text note, up to 12,000 characters of its excerpt are included in that request.</p>
+            <p>Local review, quiz resume, focus timing and progress viewing do not require an AI request. Hosting and external font/icon providers may receive ordinary network metadata. The Worker and model provider may process request data according to their service terms and policies. This project does not establish or independently verify their retention or training treatment.</p>
             <div class="warning-box">
               <i class="fa-solid fa-triangle-exclamation"></i>
-              <p>While we strive to protect your data, no method of transmission over the internet is 100% secure.</p>
+              <p>Use only study content you have permission to share. Avoid personal details, credentials, private course records and confidential documents in AI requests. AI output can be inaccurate.</p>
             </div>
           </div>
         </section>
 
         <section class="policy-section">
-          <h2><i class="fa-solid fa-user-shield"></i> Your Rights and Choices</h2>
+          <h2><i class="fa-solid fa-lock"></i> Your Choices and Local Data</h2>
           <div class="policy-content">
-            <p>You have the following rights regarding your personal information:</p>
             <ul>
-              <li><strong>Access:</strong> Request a copy of your personal data</li>
-              <li><strong>Correction:</strong> Update or correct inaccurate information</li>
-              <li><strong>Deletion:</strong> Request deletion of your account and data</li>
-              <li><strong>Export:</strong> Download your data in a portable format</li>
-              <li><strong>Opt-Out:</strong> Unsubscribe from marketing communications</li>
-              <li><strong>Restriction:</strong> Limit how we process your data</li>
+              <li>Choose a general topic instead of attaching a source note. Avoid submitting online AI requests if you want to keep study inputs local.</li>
+              <li>Settings provides a partial JSON export and local storage controls. The export does not include every stored record or constitute a complete backup.</li>
+              <li>Browser site-data controls can remove localStorage and IndexedDB for this site's origin. This deletes locally saved work; preserve anything you need first. It does not remove records already processed by external providers.</li>
+              <li>Use a trusted browser profile and device. HTTPS protects data in transit, but does not prevent the Worker or AI provider from processing submitted content.</li>
             </ul>
-            <p class="contact-note">
-              To exercise these rights, please contact us at 
-              <a href="mailto:ahmedayyan555@gmail.com">ahmedayyan555&#64;gmail.com</a>
-            </p>
-          </div>
-        </section>
-
-        <section class="policy-section">
-          <h2><i class="fa-solid fa-cookie-bite"></i> Cookies and Tracking</h2>
-          <div class="policy-content">
-            <p>We use cookies and similar tracking technologies to:</p>
-            <ul>
-              <li>Maintain your session and remember your preferences</li>
-              <li>Analyze platform usage and performance</li>
-              <li>Personalize content and recommendations</li>
-              <li>Provide social media features</li>
-            </ul>
-            <p>You can control cookie preferences through your browser settings.</p>
-          </div>
-        </section>
-
-        <section class="policy-section">
-          <h2><i class="fa-solid fa-child"></i> Children's Privacy</h2>
-          <div class="policy-content">
-            <p>
-              StudyBuddy is designed for users aged 13 and above. We do not knowingly collect 
-              information from children under 13. If you believe we have collected data from a 
-              child under 13, please contact us immediately.
-            </p>
-          </div>
-        </section>
-
-        <section class="policy-section">
-          <h2><i class="fa-solid fa-rotate"></i> Changes to This Policy</h2>
-          <div class="policy-content">
-            <p>
-              We may update this Privacy Policy from time to time. We will notify you of any 
-              changes by posting the new policy on this page and updating the "Last Updated" date. 
-              Continued use of StudyBuddy after changes constitutes acceptance of the updated policy.
-            </p>
           </div>
         </section>
 
