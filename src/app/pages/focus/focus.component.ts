@@ -1,6 +1,9 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ElementRef, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { SmoothScrollService } from '../../services/smooth-scroll.service';
+import { FocusDraft, readFocus, writeFocus, clearFocus, remainingFocus, settleFocus, pauseFocus, resumeFocus, appendFocus } from '../../services/focus-continuity';
 
 interface ClockStyle {
   id: string;
@@ -23,16 +26,21 @@ interface FocusSession {
   imports: [CommonModule, FormsModule],
   template: `
     <div class="focus-container">
+      <p *ngIf="notice" class="focus-notice" role="alert">{{ notice }}</p>
       <!-- Setup Phase -->
       <div class="setup-phase" *ngIf="phase === 'setup'">
         <div class="setup-card">
           <div class="icon-header">
             <i class="fa-solid fa-bullseye"></i>
             <h1>Focus Session</h1>
-            <p>Set up your study session for maximum productivity</p>
+            <p>Choose a single study goal. Your running timer continues when you navigate away; pause to take a break.</p>
           </div>
 
           <div class="form-section">
+            <div class="focus-notice" *ngIf="unreadable">
+              A saved focus timer could not be read. It has not been overwritten.
+              <button type="button" class="btn-secondary" (click)="discardUnreadable()">Discard unreadable timer</button>
+            </div>
             <div class="form-group">
               <label for="topic">
                 <i class="fa-solid fa-book"></i>
@@ -64,7 +72,7 @@ interface FocusSession {
                 <button 
                   class="control-btn decrement" 
                   (click)="adjustDuration(-5)"
-                  type="button">
+                  type="button" aria-label="Decrease duration">
                   <i class="fa-solid fa-minus"></i>
                 </button>
                 <input 
@@ -78,7 +86,7 @@ interface FocusSession {
                 <button 
                   class="control-btn increment" 
                   (click)="adjustDuration(5)"
-                  type="button">
+                  type="button" aria-label="Increase duration">
                   <i class="fa-solid fa-plus"></i>
                 </button>
               </div>
@@ -113,10 +121,10 @@ interface FocusSession {
                   [class.active]="selectedColor === color.value"
                   [style.background]="color.value"
                   class="color-btn"
-                  [title]="color.name">
+                  [title]="color.name" [attr.aria-label]="color.name" [attr.aria-pressed]="selectedColor === color.value">
                 </button>
                 <input 
-                  type="color" 
+                  type="color" aria-label="Custom clock color"
                   [(ngModel)]="selectedColor"
                   class="custom-color-picker">
               </div>
@@ -124,7 +132,7 @@ interface FocusSession {
 
             <button 
               (click)="startSession()"
-              [disabled]="!currentSession.topic || !currentSession.duration"
+              [disabled]="unreadable || !currentSession.topic.trim() || !validDuration()"
               class="btn-start">
               <i class="fa-solid fa-play"></i>
               Start Focus Session
@@ -137,17 +145,17 @@ interface FocusSession {
       <div class="timer-phase" *ngIf="phase === 'timer'">
         <div class="timer-header">
           <div class="session-info">
-            <h2>{{ currentSession.topic }}</h2>
-            <p>Stay focused and keep learning!</p>
+            <h2 #timerHeading tabindex="-1">{{ currentSession.topic }}</h2>
+            <p>{{ isPaused ? "Paused — time will not count." : "Timer continues if you leave this page." }}</p>
           </div>
-          <button (click)="pauseSession()" class="btn-icon" *ngIf="!isPaused">
-            <i class="fa-solid fa-pause"></i>
+          <button (click)="pauseSession()" aria-label="Pause focus timer" class="btn-icon" *ngIf="!isPaused">
+            <i aria-hidden="true" class="fa-solid fa-pause"></i> Pause
           </button>
-          <button (click)="resumeSession()" class="btn-icon" *ngIf="isPaused">
-            <i class="fa-solid fa-play"></i>
+          <button (click)="resumeSession()" aria-label="Resume focus timer" class="btn-icon" *ngIf="isPaused">
+            <i aria-hidden="true" class="fa-solid fa-play"></i> Resume
           </button>
-          <button (click)="stopSession()" class="btn-icon btn-danger">
-            <i class="fa-solid fa-stop"></i>
+          <button (click)="stopSession()" aria-label="Discard focus session" class="btn-icon btn-danger">
+            <i aria-hidden="true" class="fa-solid fa-stop"></i> Discard
           </button>
         </div>
 
@@ -246,7 +254,7 @@ interface FocusSession {
           <div class="celebration">
             <i class="fa-solid fa-trophy"></i>
             <h1>Great Work!</h1>
-            <p>You completed {{ currentSession.duration }} minutes of focused study</p>
+            <p>Timer elapsed: {{ currentSession.duration }} minutes. Save only if you completed the study block.</p>
           </div>
 
           <div class="subtopics-section">
@@ -261,9 +269,9 @@ interface FocusSession {
                 type="text" 
                 [(ngModel)]="newSubtopic"
                 (keyup.enter)="addSubtopic()"
-                placeholder="Add a subtopic (e.g., Chain Rule)"
+                aria-label="Studied subtopic" placeholder="Add a subtopic (e.g., Chain Rule)"
                 class="input-field">
-              <button (click)="addSubtopic()" class="btn-add">
+              <button (click)="addSubtopic()" aria-label="Add subtopic" class="btn-add">
                 <i class="fa-solid fa-plus"></i>
               </button>
             </div>
@@ -278,7 +286,7 @@ interface FocusSession {
                   [checked]="currentSession.subtopics.includes(subtopic)"
                   (change)="toggleSubtopic(subtopic)">
                 <span>{{ subtopic }}</span>
-                <button (click)="removeSubtopicOption(subtopic)" class="btn-remove">
+                <button (click)="removeSubtopicOption(subtopic)" aria-label="Remove subtopic" class="btn-remove">
                   <i class="fa-solid fa-xmark"></i>
                 </button>
               </label>
@@ -318,9 +326,10 @@ interface FocusSession {
           </div>
 
           <div class="action-buttons">
+            <button (click)="stopSession()" class="btn-secondary">Discard elapsed timer</button>
             <button (click)="saveAndStartNew()" class="btn-primary">
               <i class="fa-solid fa-rotate-right"></i>
-              Start New Session
+              Save & start new
             </button>
             <button (click)="saveAndExit()" class="btn-secondary">
               <i class="fa-solid fa-check"></i>
@@ -332,6 +341,7 @@ interface FocusSession {
     </div>
   `,
   styles: [`
+    .focus-notice { margin:0 auto 1rem; max-width:700px; padding:.7rem 1rem; border-left:3px solid var(--signal); background:#211d13; color:var(--paper); }
     .focus-container {
       min-height: 100vh;
       background: linear-gradient(135deg, #0A0A0A 0%, #1a1a1a 100%);
@@ -1378,10 +1388,55 @@ interface FocusSession {
         flex-direction: column;
       }
     }
+    .focus-container { padding:clamp(.75rem,2.5vw,1.75rem); min-height:calc(100vh - 78px); }
+    .setup-phase,.completion-phase { min-height:0; padding:.25rem; align-items:flex-start; }
+    .setup-card,.completion-card { padding:clamp(.8rem,2vw,1.6rem); max-width:720px; }
+    .icon-header { margin-bottom:.8rem; }
+    .icon-header h1 { font-size:clamp(1.6rem,3vw,2rem); }
+    .form-group { margin-bottom:.85rem; }
+    .clock-style-btn { min-width:0; padding:.65rem .3rem; }
+    .timer-phase { padding:.25rem; }
+    .timer-header { gap:.65rem; flex-wrap:wrap; margin-bottom:.8rem; padding:.8rem; }
+    .timer-header .btn-icon { width:auto; height:44px; padding:0 .7rem; font-size:.88rem; gap:.3rem; }
+    .timer-display { min-height:0; margin-bottom:.8rem; }
+    .clock.digital,.clock.minimal { padding:1.2rem .25rem; }
+    .digit { font-size:clamp(3rem,14vw,8rem); font-variant-numeric:tabular-nums; }
+    .separator { font-size:clamp(2rem,9vw,5rem); animation:none; }
+    .time-segments { gap:clamp(.4rem,2vw,1.6rem); }
+    .minimal-time { font-size:clamp(3rem,15vw,8rem); }
+    .clock.circular { width:min(260px,75vw); height:min(260px,75vw); }
+    .flip-card { width:clamp(75px,26vw,170px); height:clamp(90px,28vw,190px); }
+    .flip-card span { font-size:clamp(2.5rem,12vw,6rem); }
+    .celebration { margin-bottom:1rem; }
+    .celebration i { font-size:2.2rem; margin-bottom:.5rem; animation:none; }
+    .celebration h1 { font-size:1.65rem; }
+    .subtopics-section,.session-summary { margin-bottom:1rem; }
+    .session-info { flex:1 1 220px; min-width:0; overflow-wrap:anywhere; }
+    .pause-overlay { position:static; background:transparent; backdrop-filter:none; }
+    .pause-card { padding:.8rem; }
+    .btn-icon:focus-visible,.btn-start:focus-visible,.btn-resume:focus-visible { outline:3px solid var(--paper); outline-offset:3px; }
+    @media(max-width:600px) { .timer-header { justify-content:flex-start; } .timer-stats { grid-template-columns:repeat(3,minmax(0,1fr)); gap:.4rem; } .stat-card { padding:.5rem; gap:.3rem; } .stat-value { font-size:1.1rem; } .stat-label { font-size:.65rem; } .stat-card i { font-size:1rem; } .label { font-size:.65rem; letter-spacing:.12em; margin-top:.4rem; } .clock-styles { grid-template-columns:repeat(2,minmax(0,1fr)); } .duration-selector { gap:.35rem; } }
   `]
 })
 export class FocusComponent implements OnInit, OnDestroy {
   Math = Math;
+  notice = '';
+  unreadable = false;
+  private draft:FocusDraft|null = null;
+  private savedRaw:string|null = null;
+  @ViewChild('timerHeading') private timerHeading?:ElementRef<HTMLElement>;
+  private revealFrame=0;
+  constructor(private router:Router,private smoothScroll:SmoothScrollService) {}
+  // The setup screen is taller than the running timer. Restore the view after
+  // Angular swaps the DOM, using the app's existing smooth-scroll controller.
+  private revealTimer():void {
+    cancelAnimationFrame(this.revealFrame);
+    this.revealFrame=requestAnimationFrame(()=>{
+      if(this.phase!=='timer')return;
+      this.smoothScroll.scrollToTop();
+      this.timerHeading?.nativeElement.focus({preventScroll:true});
+    });
+  }
   
   phase: 'setup' | 'timer' | 'completion' = 'setup';
   
@@ -1447,83 +1502,74 @@ export class FocusComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     this.loadSettings();
-  }
-
-  ngOnDestroy() {
-    if (this.timerInterval) {
-      clearInterval(this.timerInterval);
+    const saved=readFocus();
+    this.savedRaw=saved.raw;
+    if(saved.kind==='invalid'){this.unreadable=true;return;}
+    if(saved.kind==='ready'){
+      this.adopt(saved.draft);
+      this.tick();
+      if(this.phase==='timer')this.startTick();
     }
   }
+
+  ngOnDestroy() { clearInterval(this.timerInterval);cancelAnimationFrame(this.revealFrame); }
 
   loadSettings() {
-    const settings = localStorage.getItem('focusSettings');
-    if (settings) {
-      const parsed = JSON.parse(settings);
-      this.selectedClockStyle = parsed.clockStyle || 'digital';
-      this.selectedColor = parsed.color || '#D4AF37';
+    try {
+      const parsed=JSON.parse(localStorage.getItem('focusSettings')||'{}');
+      if(this.clockStyles.some(s=>s.id===parsed?.clockStyle))this.selectedClockStyle=parsed.clockStyle;
+      if(/^#[0-9a-f]{6}$/i.test(parsed?.color))this.selectedColor=parsed.color;
+    } catch { /* Preferences are optional; timer data is separate. */ }
+  }
+
+  validDuration():boolean { return Number.isInteger(this.currentSession.duration)&&this.currentSession.duration>=1&&this.currentSession.duration<=240; }
+  setDuration(minutes:number) { this.currentSession.duration=minutes; }
+  adjustDuration(change:number) { this.currentSession.duration=Math.min(240,Math.max(1,(Number(this.currentSession.duration)||25)+change)); }
+  private adopt(d:FocusDraft) {
+    this.draft=d;
+    this.selectedClockStyle=d.clockStyle;this.selectedColor=d.color;
+    this.currentSession={topic:d.topic,duration:d.duration,subtopics:[...d.selectedSubtopics],startTime:new Date(d.startedAt),completed:d.status==='completed',endTime:d.finishedAt===undefined?undefined:new Date(d.finishedAt)};
+    this.availableSubtopics=[...d.subtopics];
+    this.totalDuration=d.duration*60;
+    this.timeRemaining=Math.ceil(remainingFocus(d)/1000);
+    this.isPaused=d.status==='paused';
+    this.phase=d.status==='completed'?'completion':'timer';
+  }
+  private persist(d:FocusDraft):boolean {
+    try { this.savedRaw=writeFocus(d,this.savedRaw);this.adopt(d);this.notice='';return true; }
+    catch(e){ this.notice=e instanceof Error?e.message:'Could not save timer. Your existing data is kept.';return false; }
+  }
+  private startTick() { clearInterval(this.timerInterval);this.timerInterval=setInterval(()=>this.tick(),250); }
+  private tick() {
+    if(!this.draft||this.draft.status!=='running')return;
+    const next=settleFocus(this.draft);
+    this.timeRemaining=Math.ceil(remainingFocus(next)/1000);
+    if(next!==this.draft){
+      clearInterval(this.timerInterval);
+      if(this.persist(next))this.playCompletionSound();
+      else { this.notice+=' Reload to recover or retry the timer.'; }
     }
   }
-
-  saveSettings() {
-    localStorage.setItem('focusSettings', JSON.stringify({
-      clockStyle: this.selectedClockStyle,
-      color: this.selectedColor
-    }));
-  }
-
-  setDuration(minutes: number) {
-    this.currentSession.duration = minutes;
-  }
-
-  adjustDuration(change: number) {
-    const newDuration = this.currentSession.duration + change;
-    if (newDuration >= 1 && newDuration <= 240) {
-      this.currentSession.duration = newDuration;
-    }
-  }
-
   startSession() {
-    if (!this.currentSession.topic || !this.currentSession.duration) return;
-
-    this.saveSettings();
-    this.currentSession.startTime = new Date();
-    this.totalDuration = this.currentSession.duration * 60;
-    this.timeRemaining = this.totalDuration;
-    this.phase = 'timer';
-    
-    this.timerInterval = setInterval(() => {
-      if (!this.isPaused && this.timeRemaining > 0) {
-        this.timeRemaining--;
-        
-        if (this.timeRemaining === 0) {
-          this.completeSession();
-        }
-      }
-    }, 1000);
-  }
-
-  pauseSession() {
-    this.isPaused = true;
-  }
-
-  resumeSession() {
-    this.isPaused = false;
-  }
-
-  stopSession() {
-    if (confirm('Are you sure you want to stop this session? Your progress will not be saved.')) {
-      this.resetSession();
+    if(this.unreadable||!this.currentSession.topic.trim()||!this.validDuration())return;
+    const now=Date.now(), duration=this.currentSession.duration;
+    const d:FocusDraft={version:1,id:crypto.randomUUID(),topic:this.currentSession.topic.trim(),duration,startedAt:now,status:'running',remainingMs:duration*60000,deadline:now+duration*60000,clockStyle:this.selectedClockStyle,color:this.selectedColor,subtopics:[],selectedSubtopics:[]};
+    if(this.persist(d)){
+      try{localStorage.setItem('focusSettings',JSON.stringify({clockStyle:d.clockStyle,color:d.color}));}catch{/* optional */}
+      this.startTick();this.revealTimer();
     }
   }
-
-  completeSession() {
-    clearInterval(this.timerInterval);
-    this.currentSession.endTime = new Date();
-    this.currentSession.completed = true;
-    this.phase = 'completion';
-    
-    // Play completion sound (optional)
-    this.playCompletionSound();
+  pauseSession() { if(this.draft)this.persist(pauseFocus(this.draft)); }
+  resumeSession() { if(this.draft&&this.persist(resumeFocus(this.draft))){this.startTick();this.revealTimer();} }
+  discardUnreadable() {
+    if(!confirm('Discard the unreadable saved timer? Your logged history remains unchanged.'))return;
+    try{clearFocus(this.savedRaw);this.savedRaw=null;this.unreadable=false;this.notice='';}
+    catch(e){this.notice=String(e);}
+  }
+  stopSession() {
+    if(!confirm('Discard this timer? No study time will be logged.'))return;
+    try{clearFocus(this.savedRaw);this.savedRaw=null;this.resetSession();}
+    catch(e){this.notice=String(e);}
   }
 
   playCompletionSound() {
@@ -1550,53 +1596,26 @@ export class FocusComponent implements OnInit, OnDestroy {
   }
 
   addSubtopic() {
-    if (this.newSubtopic.trim()) {
-      this.availableSubtopics.push(this.newSubtopic.trim());
-      this.currentSession.subtopics.push(this.newSubtopic.trim());
-      this.newSubtopic = '';
-    }
+    const name=this.newSubtopic.trim();
+    if(this.draft&&name&&!this.availableSubtopics.includes(name)&&this.persist({...this.draft,subtopics:[...this.availableSubtopics,name],selectedSubtopics:[...this.currentSession.subtopics,name]}))this.newSubtopic='';
   }
-
-  toggleSubtopic(subtopic: string) {
-    const index = this.currentSession.subtopics.indexOf(subtopic);
-    if (index > -1) {
-      this.currentSession.subtopics.splice(index, 1);
-    } else {
-      this.currentSession.subtopics.push(subtopic);
-    }
+  toggleSubtopic(name:string) {
+    if(!this.draft)return;
+    const checked=this.currentSession.subtopics.includes(name);
+    this.persist({...this.draft,selectedSubtopics:checked?this.currentSession.subtopics.filter(s=>s!==name):[...this.currentSession.subtopics,name]});
   }
-
-  removeSubtopicOption(subtopic: string) {
-    const index = this.availableSubtopics.indexOf(subtopic);
-    if (index > -1) {
-      this.availableSubtopics.splice(index, 1);
-    }
-    
-    const checkedIndex = this.currentSession.subtopics.indexOf(subtopic);
-    if (checkedIndex > -1) {
-      this.currentSession.subtopics.splice(checkedIndex, 1);
-    }
+  removeSubtopicOption(name:string) {
+    if(this.draft)this.persist({...this.draft,subtopics:this.availableSubtopics.filter(s=>s!==name),selectedSubtopics:this.currentSession.subtopics.filter(s=>s!==name)});
   }
-
-  saveAndStartNew() {
-    this.saveFocusSession();
-    this.resetSession();
-  }
-
-  saveAndExit() {
-    this.saveFocusSession();
-    // Navigate to home or progress page
-    window.location.href = '/progress';
-  }
-
-  saveFocusSession() {
-    const sessions = JSON.parse(localStorage.getItem('focusSessions') || '[]');
-    sessions.push({
-      ...this.currentSession,
-      startTime: this.currentSession.startTime.toISOString(),
-      endTime: this.currentSession.endTime?.toISOString()
-    });
-    localStorage.setItem('focusSessions', JSON.stringify(sessions));
+  saveAndStartNew() { if(this.saveFocusSession())this.resetSession(); }
+  saveAndExit() { if(this.saveFocusSession())this.router.navigate(['/progress']); }
+  saveFocusSession():boolean {
+    if(!this.draft)return false;
+    try {
+      if(localStorage.getItem('studybuddy_focus_draft_v1')!==this.savedRaw)throw new Error('Timer changed in another tab. Reload before saving.');
+      appendFocus(this.draft);
+      clearFocus(this.savedRaw);this.savedRaw=null;this.draft=null;this.notice='';return true;
+    } catch(e){this.notice=String(e);return false;}
   }
 
   resetSession() {
@@ -1618,6 +1637,7 @@ export class FocusComponent implements OnInit, OnDestroy {
     this.availableSubtopics = [];
     this.newSubtopic = '';
     this.phase = 'setup';
+    this.draft=null;this.notice='';
   }
 
   formatTime(seconds: number): string {

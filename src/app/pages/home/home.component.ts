@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { StorageService } from '../../services/storage.service';
 import { readQuizDraft, readQuizHistory, correctCount, readRecallDecks, dueCards, QuizDraft } from '../../services/study-continuity';
+import { readFocus, remainingFocus, FocusDraft } from '../../services/focus-continuity';
 import { readLibrary } from '../../services/library-source';
 import { WelcomeDialogComponent } from '../../components/welcome-dialog/welcome-dialog.component';
 
@@ -31,6 +32,7 @@ export class HomeComponent implements OnInit {
   recentConversations: any[] = [];
   localDueCount: number | null = 0;
   unfinishedQuiz: QuizDraft | null = null;
+  savedFocus: FocusDraft | null = null;
   storageWarning = false;
   hasDocuments = false;
   documentCount = 0;
@@ -50,6 +52,9 @@ export class HomeComponent implements OnInit {
     this.userName = savedName?.trim() || '';
     this.showWelcomeDialog = !this.userName;
 
+    const focus=readFocus();
+    this.savedFocus=focus.kind==='ready'?focus.draft:null;
+    if(focus.kind==='invalid')this.storageWarning=true;
     const draft = readQuizDraft();
     this.unfinishedQuiz = draft.kind === 'ready' && draft.draft.status === 'active' ? draft.draft : null;
     try { this.localDueCount = readRecallDecks().reduce((sum, deck) => sum + dueCards(deck).length, 0); }
@@ -81,6 +86,12 @@ export class HomeComponent implements OnInit {
   }
 
   get recommendedAction(): { eyebrow: string; title: string; copy: string; route: string; cta: string; icon: string; queryParams?: Record<string, string> } {
+    if (this.savedFocus) {
+      const ended=this.savedFocus.status==='completed'||remainingFocus(this.savedFocus)===0;
+      return {eyebrow:ended?'Review':'Continue',title:ended?'Review your focus block':'Return to '+this.savedFocus.topic,
+        copy:ended?'Timer elapsed. Confirm the study block before recording time.':this.savedFocus.status==='paused'?'Your timer is paused, ready to resume.':'Your running timer is saved in this browser.',
+        route:'/focus',cta:ended?'Review focus session':'Open focus timer',icon:'fa-bullseye'};
+    }
     if (this.unfinishedQuiz) {
       return { eyebrow: 'Continue', title: 'Resume ' + this.unfinishedQuiz.topic,
         copy: 'Question ' + (this.unfinishedQuiz.currentIndex + 1) + ' of ' + this.unfinishedQuiz.questions.length + ' is saved locally.',
