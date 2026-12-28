@@ -1,10 +1,8 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { UserService } from '../../services/user.service';
-import { FlashcardService } from '../../services/flashcard.service';
 import { StorageService } from '../../services/storage.service';
-import { UserProfile, ReviewQueue } from '../../models';
+import { readQuizDraft, readQuizHistory, correctCount, readRecallDecks, dueCards, QuizDraft } from '../../services/study-continuity';
 import { readLibrary } from '../../services/library-source';
 import { WelcomeDialogComponent } from '../../components/welcome-dialog/welcome-dialog.component';
 
@@ -29,10 +27,11 @@ interface FocusSessionRecord {
 })
 export class HomeComponent implements OnInit {
   readonly Object = Object;
-  user: UserProfile | null = null;
   progress: DashboardProgress = { totalQuestions: 0, correctAnswers: 0, activeMinutes: 0, topicMastery: {} };
   recentConversations: any[] = [];
-  reviewQueue: ReviewQueue = { due: [], upcoming: [], totalDue: 0, totalUpcoming: 0 };
+  localDueCount: number | null = 0;
+  unfinishedQuiz: QuizDraft | null = null;
+  storageWarning = false;
   hasDocuments = false;
   documentCount = 0;
   showWelcomeDialog = false;
@@ -43,8 +42,6 @@ export class HomeComponent implements OnInit {
   totalFocusSessions = 0;
 
   constructor(
-    private userService: UserService,
-    private flashcardService: FlashcardService,
     private storage: StorageService
   ) {}
 
@@ -53,8 +50,10 @@ export class HomeComponent implements OnInit {
     this.userName = savedName?.trim() || '';
     this.showWelcomeDialog = !this.userName;
 
-    this.userService.currentUser$.subscribe(user => this.user = user);
-    this.flashcardService.reviewQueue$.subscribe(queue => this.reviewQueue = queue);
+    const draft = readQuizDraft();
+    this.unfinishedQuiz = draft.kind === 'ready' && draft.draft.status === 'active' ? draft.draft : null;
+    try { this.localDueCount = readRecallDecks().reduce((sum, deck) => sum + dueCards(deck).length, 0); }
+    catch { this.localDueCount = null; this.storageWarning = true; }
     this.loadProgressFromStorage();
     this.loadFocusSummary();
 
@@ -63,7 +62,7 @@ export class HomeComponent implements OnInit {
       .sort((a: any, b: any) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
     const docs = await this.storage.getAllDocuments();
     this.documentCount = new Set([...docs.map(doc => doc.id), ...readLibrary().map(doc => doc.id)]).size;
-    this.hasDocuments = docs.length > 0;
+    this.hasDocuments = this.documentCount > 0;
   }
 
   get greeting(): string {
@@ -81,19 +80,22 @@ export class HomeComponent implements OnInit {
     return Math.max(0, this.dailyGoal - this.todayMinutes);
   }
 
-  get recommendedAction(): { eyebrow: string; title: string; copy: string; route: string; cta: string; icon: string } {
+  get recommendedAction(): { eyebrow: string; title: string; copy: string; route: string; cta: string; icon: string; queryParams?: Record<string, string> } {
+    if (this.unfinishedQuiz) {
+      return { eyebrow: 'Continue', title: 'Resume ' + this.unfinishedQuiz.topic,
+        copy: 'Question ' + (this.unfinishedQuiz.currentIndex + 1) + ' of ' + this.unfinishedQuiz.questions.length + ' is saved locally.',
+        route: '/quiz', cta: 'Resume saved quiz', icon: 'fa-brain' };
+    }
+    if ((this.localDueCount || 0) > 0) {
+      return { eyebrow: 'Due now', title: 'Review ' + this.localDueCount + ' flashcard' + (this.localDueCount === 1 ? '' : 's'),
+        copy: 'Review the cards whose scheduled date has arrived, across your decks.',
+        route: '/flashcards', queryParams: {due: '1'}, cta: 'Start due review', icon: 'fa-layer-group' };
+    }
     if (!this.hasDocuments) {
       return {
         eyebrow: 'Start here', title: 'Build your source library',
         copy: 'Add text notes to use as AI study material, or keep PDFs for reference.',
         route: '/documents', cta: 'Add study material', icon: 'fa-folder-plus'
-      };
-    }
-    if (this.reviewQueue.totalDue > 0) {
-      return {
-        eyebrow: 'Due now', title: `Review ${this.reviewQueue.totalDue} flashcard${this.reviewQueue.totalDue === 1 ? '' : 's'}`,
-        copy: 'Clear the due queue first. Spaced repetition works best when reviews happen on schedule.',
-        route: '/flashcards', cta: 'Start review', icon: 'fa-layer-group'
       };
     }
     return {
@@ -129,7 +131,8 @@ export class HomeComponent implements OnInit {
   }
 
   private loadProgressFromStorage(): void {
-    const quizHistory = this.safeParse<any[]>('studybuddy_quiz_history', []);
+    let quizHistory: ReturnType<typeof readQuizHistory> = [];
+    try { quizHistory = readQuizHistory(); } catch { this.storageWarning = true; }
     let totalQuestions = 0;
     let correctAnswers = 0;
     let activeMinutes = 0;
@@ -138,18 +141,16 @@ export class HomeComponent implements OnInit {
     quizHistory.forEach(quiz => {
       const count = Number(quiz.totalQuestions) || 0;
       totalQuestions += count;
-      correctAnswers += Math.round(((Number(quiz.score) || 0) / 100) * count);
+      correctAnswers += correctCount(quiz);
       activeMinutes += Number(quiz.timeTaken) || 0;
       if (quiz.topic) topicMastery[quiz.topic] = (topicMastery[quiz.topic] || 0) + 1;
     });
 
-    const decks = this.safeParse<any[]>('studybuddy_flashcard_decks', []);
-    decks.forEach(deck => deck.cards?.forEach((card: any) => activeMinutes += (Number(card.reviews) || 0) * 2));
     this.progress = { totalQuestions, correctAnswers, activeMinutes, topicMastery };
   }
 
   private loadFocusSummary(): void {
-    const sessions = this.safeParse<FocusSessionRecord[]>('focusSessions', []);
+    const sessions = this.safeParse<FocusSessionRecord[]>('focusSessions', []).filter(session => session && Number.isFinite(Number(session.duration)));
     this.totalFocusSessions = sessions.length;
     const today = new Date().toDateString();
     this.todayMinutes = sessions
@@ -176,7 +177,8 @@ export class HomeComponent implements OnInit {
   private safeParse<T>(key: string, fallback: T): T {
     try {
       const value = localStorage.getItem(key);
-      return value ? JSON.parse(value) as T : fallback;
+      const parsed = value ? JSON.parse(value) as T : fallback;
+      return Array.isArray(fallback) && !Array.isArray(parsed) ? fallback : parsed;
     } catch {
       return fallback;
     }

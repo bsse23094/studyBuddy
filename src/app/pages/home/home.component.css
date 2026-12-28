@@ -162,3 +162,5 @@
 }
 
 .priority-section .section-heading h2,.activity-section .section-heading h2,.evidence-section .section-heading h2 { color:var(--ink); }
+
+.home-warning { background:#241c14; color:var(--paper); padding:.6rem 1.2rem; border-left:3px solid var(--signal); font-size:.85rem; }

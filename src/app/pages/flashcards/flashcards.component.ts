@@ -2,24 +2,8 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 
-interface Flashcard {
-  id: string;
-  front: string;
-  back: string;
-  deckId: string;
-  nextReview: Date;
-  interval: number;
-  ease: number;
-  reviews: number;
-}
-
-interface Deck {
-  id: string;
-  name: string;
-  description: string;
-  cards: Flashcard[];
-  createdAt: Date;
-}
+import { ActivatedRoute } from '@angular/router';
+import { RecallCard as Flashcard, RecallDeck as Deck, readRecallDecks, dueCards, RECALL_DECKS_KEY } from '../../services/study-continuity';
 
 @Component({
   selector: 'app-flashcards',
@@ -33,11 +17,13 @@ interface Deck {
       </div>
 
       <div class="content">
+        @if (storageError) { <p class="recall-error" role="alert">{{ storageError }}</p> }
         <!-- Deck Selection View -->
-        @if (!selectedDeck && !isCreatingDeck && !isStudying) {
+        @if (!selectedDeck && !isCreatingDeck && !isStudying && !studyComplete) {
           <div class="decks-container">
             <div class="decks-header">
-              <h2>Your Decks</h2>
+              <div><h2>Your Decks</h2><p class="due-caption">{{ totalDue }} due now · next review dates are local</p></div>
+              <button class="create-deck-btn" (click)="startDueReview()" [disabled]="totalDue === 0">Review due cards</button>
               <button class="create-deck-btn" (click)="startCreatingDeck()">
                 <i class="fa-solid fa-plus"></i>
                 New Deck
@@ -59,10 +45,10 @@ interface Deck {
             } @else {
               <div class="decks-grid">
                 @for (deck of decks; track deck.id) {
-                  <div class="deck-card" (click)="selectDeck(deck)">
+                  <div class="deck-card">
                     <div class="deck-header">
-                      <h3>{{ deck.name }}</h3>
-                      <button class="delete-deck-btn" (click)="deleteDeck(deck.id, $event)">
+                      <h3><button class="open-deck" (click)="selectDeck(deck)">{{ deck.name }}</button></h3>
+                      <button [attr.aria-label]="'Delete deck ' + deck.name" class="delete-deck-btn" (click)="deleteDeck(deck.id, $event)">
                         <i class="fa-solid fa-trash"></i>
                       </button>
                     </div>
@@ -128,7 +114,7 @@ interface Deck {
         }
 
         <!-- Deck Management View -->
-        @if (selectedDeck && !isStudying) {
+        @if (selectedDeck && !isStudying && !studyComplete) {
           <div class="deck-management">
             <div class="management-header">
               <button class="back-btn" (click)="deselectDeck()">
@@ -138,11 +124,12 @@ interface Deck {
               <h2>{{ selectedDeck.name }}</h2>
               <button class="study-btn" (click)="startStudying()" [disabled]="selectedDeck.cards.length === 0">
                 <i class="fa-solid fa-brain"></i>
-                Study Now
+                Study all cards
               </button>
             </div>
 
             <div class="cards-section">
+              <button class="study-btn due-deck-btn" (click)="startStudying(true)" [disabled]="getDueCards(selectedDeck) === 0">Review {{ getDueCards(selectedDeck) }} due</button>
               <div class="section-header">
                 <h3>Cards ({{ selectedDeck.cards.length }})</h3>
                 <button class="add-card-btn" (click)="toggleCardForm()">
@@ -204,9 +191,10 @@ interface Deck {
                         <div class="card-side">
                           <span class="side-label">Back</span>
                           <p>{{ card.back }}</p>
+                          @if (card.sourceName) { <small class="card-source">Quiz source: {{ card.sourceName }}</small> }
                         </div>
                       </div>
-                      <button class="delete-card-btn" (click)="deleteCard(card.id)">
+                      <button aria-label="Delete card" class="delete-card-btn" (click)="deleteCard(card.id)">
                         <i class="fa-solid fa-trash"></i>
                       </button>
                     </div>
@@ -231,22 +219,12 @@ interface Deck {
             </div>
 
             <div class="flashcard-wrapper">
-              <div class="flashcard" [class.flipped]="isCardFlipped" (click)="flipCard()">
-                <div class="flashcard-inner">
-                  <div class="flashcard-front">
-                    <div class="card-label">Question</div>
-                    <div class="card-text">{{ currentCard.front }}</div>
-                    <div class="flip-hint">
-                      <i class="fa-solid fa-rotate"></i>
-                      Click to reveal answer
-                    </div>
-                  </div>
-                  <div class="flashcard-back">
-                    <div class="card-label">Answer</div>
-                    <div class="card-text">{{ currentCard.back }}</div>
-                  </div>
-                </div>
-              </div>
+              <button type="button" class="flashcard recall-card" (click)="flipCard()" [attr.aria-pressed]="isCardFlipped">
+                <span class="card-label">{{ isCardFlipped ? 'Answer' : 'Question' }}</span>
+                <span class="card-text">{{ isCardFlipped ? currentCard.back : currentCard.front }}</span>
+                @if (currentCard.sourceName) { <small class="card-source">Quiz source: {{ currentCard.sourceName }}</small> }
+                <span class="flip-hint">{{ isCardFlipped ? 'Hide answer' : 'Reveal answer' }}</span>
+              </button>
             </div>
 
             @if (isCardFlipped) {
@@ -283,11 +261,11 @@ interface Deck {
               <div class="complete-actions">
                 <button class="action-btn secondary" (click)="exitStudy()">
                   <i class="fa-solid fa-arrow-left"></i>
-                  Back to Deck
+                  {{ selectedDeck ? 'Back to Deck' : 'Back to Decks' }}
                 </button>
-                <button class="action-btn primary" (click)="restartStudy()">
+                <button class="action-btn primary" (click)="restartStudy()" [disabled]="dueMode && totalDue === 0">
                   <i class="fa-solid fa-rotate"></i>
-                  Study Again
+                  {{ dueMode ? 'Review remaining due' : 'Study Again' }}
                 </button>
               </div>
             </div>
@@ -1161,6 +1139,30 @@ interface Deck {
         justify-content: center;
       }
     }
+    .page { padding:1rem clamp(.85rem,3vw,2.2rem); }
+    .header { padding:1rem 1.3rem; margin-bottom:1rem; text-align:left; }
+    .header h1 { font-size:clamp(1.65rem,3vw,2.3rem); margin:0 0 .3rem; }
+    .header p { font-size:.9rem; }
+    .decks-header { flex-wrap:wrap; gap:.7rem; margin-bottom:1rem; }
+    .decks-header h2 { font-size:1.5rem; }
+    .due-caption,.card-source { color:var(--text-secondary); font-size:.8rem; }
+    .open-deck { font:inherit; background:none; border:0; color:var(--paper); cursor:pointer; text-align:left; overflow-wrap:anywhere; }
+    .deck-card { cursor:default; min-width:0; }
+    .deck-card .delete-deck-btn,.delete-card-btn { opacity:1; }
+    .due-deck-btn { margin-bottom:.9rem; }
+    .recall-error { color:var(--paper); background:#241c14; padding:.75rem; border-left:3px solid var(--signal); margin:.5rem 0; }
+    .study-header { margin-bottom:.75rem; }
+    .flashcard-wrapper { margin-bottom:.75rem; perspective:none; }
+    .flashcard.recall-card { height:auto; min-height:230px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.9rem; background:#111; border:2px solid var(--paper); color:var(--paper); padding:1.1rem; text-align:center; transition:none; }
+    .recall-card .card-label { margin:0; color:var(--signal); font-size:.8rem; }
+    .recall-card .card-text { font-size:clamp(1.1rem,2.5vw,1.55rem); white-space:pre-wrap; overflow-wrap:anywhere; }
+    .recall-card .flip-hint { color:var(--signal); font-weight:700; margin-top:.5rem; }
+    .rating-buttons { gap:.5rem; }
+    .rating-btn { min-height:56px; padding:.6rem; }
+    .rating-btn span { font-size:.9rem; }
+    .rating-btn small { font-size:.75rem; }
+    .rating-btn i { display:none; }
+    @media(max-width:600px) { .rating-buttons { grid-template-columns:repeat(3,minmax(0,1fr)); } .flashcard.recall-card { min-height:210px; } .decks-header { align-items:stretch; } }
   `]
 })
 export class FlashcardsComponent implements OnInit {
@@ -1170,182 +1172,151 @@ export class FlashcardsComponent implements OnInit {
   showCardForm = false;
   isStudying = false;
   studyComplete = false;
-  
+  dueMode = false;
+  storageError = '';
+  private expectedRaw: string | null = null;
+  private storageReady = false;
+
   newDeck = { name: '', description: '' };
   newCard = { front: '', back: '' };
-  
   studyCards: Flashcard[] = [];
   studyIndex = 0;
   currentCard: Flashcard | null = null;
   isCardFlipped = false;
 
+  constructor(private route: ActivatedRoute) {}
   ngOnInit(): void {
     this.loadDecks();
+    const id = this.route.snapshot.queryParamMap.get('deck');
+    const deck = this.decks.find(item => item.id === id);
+    if (deck) this.selectDeck(deck);
+    else if (this.route.snapshot.queryParamMap.get('due') === '1') this.startDueReview();
   }
 
+  get totalDue(): number { return this.decks.reduce((total, deck) => total + this.getDueCards(deck), 0); }
+
   loadDecks(): void {
-    const saved = localStorage.getItem('studybuddy_flashcard_decks');
-    if (saved) {
-      this.decks = JSON.parse(saved).map((d: any) => ({
-        ...d,
-        createdAt: new Date(d.createdAt),
-        cards: d.cards.map((c: any) => ({
-          ...c,
-          nextReview: new Date(c.nextReview)
-        }))
-      }));
+    try {
+      this.expectedRaw = localStorage.getItem(RECALL_DECKS_KEY);
+      this.decks = readRecallDecks();
+      this.storageReady = true;
+      this.storageError = '';
+    } catch {
+      this.storageReady = false;
+      this.storageError = 'Recall decks could not be read. Existing data has not been overwritten.';
     }
   }
 
-  saveDecks(): void {
-    localStorage.setItem('studybuddy_flashcard_decks', JSON.stringify(this.decks));
+  private commitDecks(next: Deck[]): boolean {
+    try {
+      if (!this.storageReady) throw new Error('Recall storage is unreadable.');
+      if (localStorage.getItem(RECALL_DECKS_KEY) !== this.expectedRaw) throw new Error('Recall data changed in another tab. Reload before saving.');
+      const raw = JSON.stringify(next);
+      localStorage.setItem(RECALL_DECKS_KEY, raw);
+      this.expectedRaw = raw;
+      this.decks = next;
+      if (this.selectedDeck) this.selectedDeck = next.find(d => d.id === this.selectedDeck?.id) || null;
+      this.storageError = '';
+      return true;
+    } catch (error) {
+      this.storageError = (error instanceof Error ? error.message : 'Recall data could not be saved.') + ' Existing saved data was unchanged.';
+      return false;
+    }
   }
 
   startCreatingDeck(): void {
     this.isCreatingDeck = true;
     this.newDeck = { name: '', description: '' };
   }
-
   cancelDeckCreation(): void {
     this.isCreatingDeck = false;
     this.newDeck = { name: '', description: '' };
   }
-
   createDeck(): void {
     if (!this.newDeck.name.trim()) return;
-
     const deck: Deck = {
-      id: `deck_${Date.now()}`,
-      name: this.newDeck.name,
-      description: this.newDeck.description,
-      cards: [],
-      createdAt: new Date()
+      id: 'deck-' + crypto.randomUUID(), name: this.newDeck.name.trim(),
+      description: this.newDeck.description, cards: [], createdAt: new Date().toISOString()
     };
-
-    this.decks.push(deck);
-    this.saveDecks();
-    this.isCreatingDeck = false;
-    this.selectDeck(deck);
+    if (this.commitDecks([...this.decks, deck])) {
+      this.isCreatingDeck = false;
+      this.selectDeck(deck);
+    }
   }
-
   selectDeck(deck: Deck): void {
     this.selectedDeck = deck;
     this.showCardForm = false;
   }
-
-  deselectDeck(): void {
-    this.selectedDeck = null;
-    this.showCardForm = false;
-  }
-
+  deselectDeck(): void { this.selectedDeck = null; this.showCardForm = false; }
   deleteDeck(deckId: string, event: Event): void {
     event.stopPropagation();
-    if (confirm('Delete this deck and all its cards?')) {
-      this.decks = this.decks.filter(d => d.id !== deckId);
-      this.saveDecks();
-      if (this.selectedDeck?.id === deckId) {
-        this.selectedDeck = null;
-      }
-    }
+    if (confirm('Delete this deck and all its cards?')) this.commitDecks(this.decks.filter(d => d.id !== deckId));
   }
-
-  toggleCardForm(): void {
-    this.showCardForm = !this.showCardForm;
-    this.newCard = { front: '', back: '' };
-  }
-
+  toggleCardForm(): void { this.showCardForm = !this.showCardForm; this.newCard = {front:'',back:''}; }
   addCard(): void {
     if (!this.selectedDeck || !this.newCard.front.trim() || !this.newCard.back.trim()) return;
-
     const card: Flashcard = {
-      id: `card_${Date.now()}`,
-      front: this.newCard.front,
-      back: this.newCard.back,
-      deckId: this.selectedDeck.id,
-      nextReview: new Date(),
-      interval: 0,
-      ease: 2.5,
-      reviews: 0
+      id: 'card-' + crypto.randomUUID(), front: this.newCard.front.trim(), back: this.newCard.back.trim(),
+      deckId: this.selectedDeck.id, nextReview: new Date().toISOString(), interval: 0, ease: 2.5, reviews: 0, reviewDates:[]
     };
-
-    this.selectedDeck.cards.push(card);
-    this.saveDecks();
-    this.showCardForm = false;
-    this.newCard = { front: '', back: '' };
-  }
-
-  cancelCardCreation(): void {
-    this.showCardForm = false;
-    this.newCard = { front: '', back: '' };
-  }
-
-  deleteCard(cardId: string): void {
-    if (!this.selectedDeck) return;
-    if (confirm('Delete this card?')) {
-      this.selectedDeck.cards = this.selectedDeck.cards.filter(c => c.id !== cardId);
-      this.saveDecks();
+    const id = this.selectedDeck.id;
+    if (this.commitDecks(this.decks.map(deck => deck.id === id ? {...deck, cards:[...deck.cards,card]} : deck))) {
+      this.showCardForm = false; this.newCard = {front:'',back:''};
     }
   }
-
-  getDueCards(deck: Deck): number {
-    const now = new Date();
-    return deck.cards.filter(c => new Date(c.nextReview) <= now).length;
+  cancelCardCreation(): void { this.showCardForm = false; this.newCard = {front:'',back:''}; }
+  deleteCard(cardId: string): void {
+    if (!this.selectedDeck || !confirm('Delete this card?')) return;
+    const id = this.selectedDeck.id;
+    this.commitDecks(this.decks.map(deck => deck.id === id ? {...deck,cards:deck.cards.filter(c => c.id !== cardId)} : deck));
   }
+  getDueCards(deck: Deck): number { return dueCards(deck).length; }
 
-  startStudying(): void {
-    if (!this.selectedDeck || this.selectedDeck.cards.length === 0) return;
-    
-    this.studyCards = [...this.selectedDeck.cards];
-    this.studyIndex = 0;
-    this.currentCard = this.studyCards[0];
-    this.isCardFlipped = false;
-    this.isStudying = true;
-    this.studyComplete = false;
+  startDueReview(): void {
+    const now = Date.now();
+    this.selectedDeck = null;
+    this.beginStudy(this.decks.flatMap(deck => dueCards(deck,now)).sort(
+      (a,b) => new Date(a.nextReview).getTime() - new Date(b.nextReview).getTime()),true);
   }
-
-  flipCard(): void {
-    this.isCardFlipped = !this.isCardFlipped;
+  startStudying(dueOnly = false): void {
+    if (!this.selectedDeck) return;
+    this.beginStudy(dueOnly ? dueCards(this.selectedDeck) : [...this.selectedDeck.cards],dueOnly);
   }
+  private beginStudy(cards: Flashcard[], dueOnly: boolean): void {
+    if (!cards.length) return;
+    this.studyCards = cards;
+    this.studyIndex = 0; this.currentCard = cards[0];
+    this.isCardFlipped = false; this.isStudying = true; this.studyComplete = false; this.dueMode = dueOnly;
+  }
+  flipCard(): void { this.isCardFlipped = !this.isCardFlipped; }
 
   rateCard(difficulty: 'hard' | 'good' | 'easy'): void {
-    if (!this.currentCard || !this.selectedDeck) return;
-
-    // Spaced repetition algorithm (simplified SM-2)
-    const intervals = { hard: 1, good: 3, easy: 7 };
-    const card = this.selectedDeck.cards.find(c => c.id === this.currentCard!.id);
-    
-    if (card) {
-      card.reviews++;
-      const dayInterval = intervals[difficulty];
-      const nextReview = new Date();
-      nextReview.setDate(nextReview.getDate() + dayInterval);
-      card.nextReview = nextReview;
-      card.interval = dayInterval;
-      this.saveDecks();
-    }
-
-    // Move to next card
+    if (!this.currentCard || !this.isCardFlipped || !this.isStudying) return;
+    // Preserve the existing simple 1/3/7-day scheduling policy; do not claim full SM-2.
+    const dayInterval = { hard: 1, good: 3, easy: 7 }[difficulty];
+    const current = this.currentCard;
+    const deck = this.decks.find(d => d.id === current.deckId && d.cards.some(c => c.id === current.id));
+    if (!deck) { this.storageError = 'This card is missing. Reload your decks.'; return; }
+    const nextReview = new Date();
+    nextReview.setDate(nextReview.getDate() + dayInterval);
+    const now = new Date().toISOString();
+    const next = this.decks.map(d => d.id === deck.id ? {...d, cards:d.cards.map(card =>
+      card.id === current.id ? {...card, reviews:card.reviews+1, interval:dayInterval,
+        nextReview:nextReview.toISOString(), reviewDates:[...(card.reviewDates || []),now]} : card)} : d);
+    if (!this.commitDecks(next)) return;
     if (this.studyIndex < this.studyCards.length - 1) {
       this.studyIndex++;
       this.currentCard = this.studyCards[this.studyIndex];
       this.isCardFlipped = false;
-    } else {
-      this.studyComplete = true;
-      this.isStudying = false;
-    }
+    } else { this.studyComplete = true; this.isStudying = false; }
   }
-
   exitStudy(): void {
-    this.isStudying = false;
-    this.studyComplete = false;
-    this.currentCard = null;
-    this.studyCards = [];
-    this.studyIndex = 0;
-    this.isCardFlipped = false;
+    this.isStudying = false; this.studyComplete = false;
+    this.currentCard = null; this.studyCards = []; this.studyIndex = 0; this.isCardFlipped = false;
   }
-
   restartStudy(): void {
-    this.studyComplete = false;
-    this.startStudying();
+    if (this.dueMode) {
+      if (this.selectedDeck) this.startStudying(true); else this.startDueReview();
+    } else this.startStudying();
   }
 }

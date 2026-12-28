@@ -2,15 +2,8 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 
-interface QuizHistory {
-  id: string;
-  topic: string;
-  difficulty: string;
-  score: number;
-  totalQuestions: number;
-  timestamp: number;
-  timeTaken?: number;
-}
+import { QuizHistoryEntry as QuizHistory, RecallDeck, readQuizHistory, correctCount, readRecallDecks, readArray, localDay } from '../../services/study-continuity';
+import { readLibrary } from '../../services/library-source';
 
 interface StudyStats {
   totalQuizzes: number;
@@ -53,6 +46,7 @@ interface ActivityDay {
           </button>
         </header>
 
+        @if (dataWarning) { <p role="status" class="progress-warning">Some local records are unreadable; unavailable data is omitted. Nothing was overwritten.</p> }
         <!-- Stats Overview -->
         <section class="stats-grid">
           <div class="stat-card">
@@ -90,7 +84,7 @@ interface ActivityDay {
               <i class="fa-solid fa-layer-group"></i>
             </div>
             <div class="stat-content">
-              <p class="stat-label">Cards Reviewed</p>
+              <p class="stat-label">Card Reviews</p>
               <h3 class="stat-value">{{ stats.flashcardsReviewed }}</h3>
             </div>
           </div>
@@ -110,7 +104,7 @@ interface ActivityDay {
               <i class="fa-solid fa-fire"></i>
             </div>
             <div class="stat-content">
-              <p class="stat-label">Current Streak</p>
+              <p class="stat-label">Quiz Streak</p>
               <h3 class="stat-value">{{ stats.currentStreak }} days</h3>
             </div>
           </div>
@@ -120,7 +114,7 @@ interface ActivityDay {
               <i class="fa-solid fa-clock"></i>
             </div>
             <div class="stat-content">
-              <p class="stat-label">Focus Time</p>
+              <p class="stat-label">Logged Study Time</p>
               <h3 class="stat-value">{{ formatFocusTime(stats.totalStudyTime) }}</h3>
             </div>
           </div>
@@ -212,6 +206,7 @@ interface ActivityDay {
             </h2>
             <p class="section-subtitle">Last 7 days</p>
           </div>
+          <p class="section-subtitle">Review dates are recorded from now on; older undated reviews remain in the total.</p>
           <div class="heatmap-grid">
             @for (day of activityDays; track day.date) {
               <div class="heatmap-day" [style.opacity]="day.intensity">
@@ -1062,6 +1057,7 @@ interface ActivityDay {
         grid-template-columns: 1fr;
       }
     }
+    .progress-warning { padding:.65rem; border-left:3px solid var(--signal); background:#241c14; color:var(--paper); }
   `]
 })
 export class ProgressComponent implements OnInit {
@@ -1082,12 +1078,21 @@ export class ProgressComponent implements OnInit {
   activityDays: ActivityDay[] = [];
   focusSessions: any[] = [];
   showAllSessions = false;
+  dataWarning = false;
+  private quizzes: QuizHistory[] = [];
+  private recallDecks: RecallDeck[] = [];
 
   ngOnInit() {
     this.loadProgress();
   }
 
   loadProgress() {
+    this.dataWarning = false;
+    this.quizzes = []; this.recallDecks = []; this.focusSessions = []; this.recentQuizzes = [];
+    this.stats = {totalQuizzes:0,totalQuestions:0,correctAnswers:0,accuracy:0,flashcardsReviewed:0,
+      documentsUploaded:0,totalStudyTime:0,currentStreak:0,longestStreak:0,averageQuizScore:0};
+    try { this.quizzes = readQuizHistory(); } catch { this.dataWarning = true; }
+    try { this.recallDecks = readRecallDecks(); } catch { this.dataWarning = true; }
     this.loadQuizStats();
     this.loadFlashcardStats();
     this.loadDocumentStats();
@@ -1097,60 +1102,24 @@ export class ProgressComponent implements OnInit {
   }
 
   private loadQuizStats() {
-    const quizHistory = localStorage.getItem('studybuddy_quiz_history');
-    if (quizHistory) {
-      const quizzes: QuizHistory[] = JSON.parse(quizHistory);
-      this.stats.totalQuizzes = quizzes.length;
-      
-      let totalScore = 0;
-      let totalCorrect = 0;
-      let totalQuestions = 0;
-      let totalTime = 0;
-
-      quizzes.forEach(quiz => {
-        totalScore += quiz.score;
-        const correct = Math.round((quiz.score / 100) * quiz.totalQuestions);
-        totalCorrect += correct;
-        totalQuestions += quiz.totalQuestions;
-        totalTime += quiz.timeTaken || 0;
-      });
-
-      this.stats.totalQuestions = totalQuestions;
-      this.stats.correctAnswers = totalCorrect;
-      this.stats.accuracy = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
-      this.stats.averageQuizScore = quizzes.length > 0 ? Math.round(totalScore / quizzes.length) : 0;
-      this.stats.totalStudyTime = totalTime;
-
-      // Get recent quizzes (last 5)
-      this.recentQuizzes = quizzes
-        .sort((a, b) => b.timestamp - a.timestamp)
-        .slice(0, 5);
-    }
+    const quizzes = this.quizzes;
+    this.stats.totalQuizzes = quizzes.length;
+    const totalQuestions = quizzes.reduce((sum,q) => sum + q.totalQuestions,0);
+    const totalCorrect = quizzes.reduce((sum,q) => sum + correctCount(q),0);
+    this.stats.totalQuestions = totalQuestions;
+    this.stats.correctAnswers = totalCorrect;
+    this.stats.accuracy = totalQuestions ? Math.round(totalCorrect / totalQuestions * 100) : 0;
+    this.stats.averageQuizScore = quizzes.length ? Math.round(quizzes.reduce((sum,q) => sum + q.score,0) / quizzes.length) : 0;
+    this.stats.totalStudyTime = quizzes.reduce((sum,q) => sum + (Number.isFinite(q.timeTaken) ? Math.max(0,q.timeTaken!) : 0),0);
+    this.recentQuizzes = [...quizzes].sort((a,b) => b.timestamp-a.timestamp).slice(0,5);
   }
 
   private loadFlashcardStats() {
-    const decks = localStorage.getItem('studybuddy_flashcard_decks');
-    if (decks) {
-      const deckData = JSON.parse(decks);
-      let totalReviews = 0;
-      deckData.forEach((deck: any) => {
-        if (deck.cards) {
-          deck.cards.forEach((card: any) => {
-            totalReviews += card.reviews || 0;
-          });
-        }
-      });
-      this.stats.flashcardsReviewed = totalReviews;
-    }
+    this.stats.flashcardsReviewed = this.recallDecks.reduce((total,deck) =>
+      total + deck.cards.reduce((sum,card) => sum + card.reviews,0),0);
   }
 
-  private loadDocumentStats() {
-    const documents = localStorage.getItem('studybuddy_documents');
-    if (documents) {
-      const docs = JSON.parse(documents);
-      this.stats.documentsUploaded = docs.length;
-    }
-  }
+  private loadDocumentStats() { this.stats.documentsUploaded = readLibrary().length; }
 
   private loadActivityData() {
     const today = new Date();
@@ -1160,7 +1129,7 @@ export class ProgressComponent implements OnInit {
     for (let i = 6; i >= 0; i--) {
       const date = new Date(today);
       date.setDate(date.getDate() - i);
-      const dateStr = date.toISOString().split('T')[0];
+      const dateStr = localDay(date);
       activityMap.set(dateStr, {
         date: dateStr,
         quizzes: 0,
@@ -1169,37 +1138,17 @@ export class ProgressComponent implements OnInit {
       });
     }
 
-    // Load quiz activity
-    const quizHistory = localStorage.getItem('studybuddy_quiz_history');
-    if (quizHistory) {
-      const quizzes: QuizHistory[] = JSON.parse(quizHistory);
-      quizzes.forEach(quiz => {
-        const dateStr = new Date(quiz.timestamp).toISOString().split('T')[0];
-        const activity = activityMap.get(dateStr);
-        if (activity) {
-          activity.quizzes++;
-        }
-      });
+    for (const quiz of this.quizzes) {
+      const activity = activityMap.get(localDay(quiz.timestamp));
+      if (activity) activity.quizzes++;
     }
-
-    // Load flashcard activity
-    const decks = localStorage.getItem('studybuddy_flashcard_decks');
-    if (decks) {
-      const deckData = JSON.parse(decks);
-      deckData.forEach((deck: any) => {
-        if (deck.cards) {
-          deck.cards.forEach((card: any) => {
-            if (card.nextReview) {
-              const reviewDate = new Date(card.nextReview);
-              const dateStr = reviewDate.toISOString().split('T')[0];
-              const activity = activityMap.get(dateStr);
-              if (activity && card.reviews > 0) {
-                activity.flashcards++;
-              }
-            }
-          });
-        }
-      });
+    // Only actual review timestamps count toward daily activity. Legacy totals remain intact;
+    // a scheduled next review date is not evidence of a completed review.
+    for (const deck of this.recallDecks) for (const card of deck.cards) {
+      for (const timestamp of card.reviewDates || []) {
+        const activity = activityMap.get(localDay(timestamp));
+        if (activity) activity.flashcards++;
+      }
     }
 
     // Calculate intensity
@@ -1213,15 +1162,7 @@ export class ProgressComponent implements OnInit {
   }
 
   private calculateStreaks() {
-    const quizHistory = localStorage.getItem('studybuddy_quiz_history');
-    if (!quizHistory) {
-      this.stats.currentStreak = 0;
-      this.stats.longestStreak = 0;
-      return;
-    }
-
-    const quizzes: QuizHistory[] = JSON.parse(quizHistory);
-    const dates = quizzes.map(q => new Date(q.timestamp).toISOString().split('T')[0]);
+    const dates = this.quizzes.map(q => localDay(q.timestamp)).filter(Boolean);
     const uniqueDates = [...new Set(dates)].sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
 
     if (uniqueDates.length === 0) {
@@ -1231,8 +1172,8 @@ export class ProgressComponent implements OnInit {
     }
 
     // Calculate current streak
-    const today = new Date().toISOString().split('T')[0];
-    const yesterday = new Date(new Date().setDate(new Date().getDate() - 1)).toISOString().split('T')[0];
+    const today = localDay(Date.now());
+    const yesterday = localDay(new Date().setDate(new Date().getDate() - 1));
     
     let currentStreak = 0;
     if (uniqueDates[0] === today || uniqueDates[0] === yesterday) {
@@ -1271,7 +1212,7 @@ export class ProgressComponent implements OnInit {
   }
 
   getDayLabel(dateStr: string): string {
-    const date = new Date(dateStr);
+    const date = new Date(dateStr + 'T00:00:00');
     const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     return days[date.getDay()];
   }
@@ -1312,15 +1253,12 @@ export class ProgressComponent implements OnInit {
   }
 
   private loadFocusSessions() {
-    const sessions = localStorage.getItem('focusSessions');
-    if (sessions) {
-      this.focusSessions = JSON.parse(sessions)
-        .sort((a: any, b: any) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
-      
-      // Calculate total focus time
-      const totalMinutes = this.focusSessions.reduce((sum, session) => sum + session.duration, 0);
-      this.stats.totalStudyTime += totalMinutes;
-    }
+    try {
+      this.focusSessions = readArray<any>('focusSessions').filter(session => session &&
+        Number.isFinite(new Date(session.startTime).getTime()) && Number.isFinite(session.duration) && session.duration >= 0)
+        .sort((a,b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
+      this.stats.totalStudyTime += this.focusSessions.reduce((sum,session) => sum + session.duration,0);
+    } catch { this.dataWarning = true; }
   }
 
   formatFocusTime(minutes: number): string {

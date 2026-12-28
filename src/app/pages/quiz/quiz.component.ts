@@ -1,38 +1,21 @@
-import { Component } from '@angular/core';
+import { Component, HostListener, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { StudySourceComponent } from '../../components/study-source/study-source.component';
 import { LibraryFile, sourceContext } from '../../services/library-source';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 
-interface QuizQuestion {
-  question: string;
-  options: string[];
-  correctAnswer: number;
-  explanation: string;
-  userAnswer?: number;
-}
-
-export function validQuestions(value: unknown, count: number): value is QuizQuestion[] {
-  return Array.isArray(value) && value.length === count && value.every(q => q &&
-    typeof q.question === 'string' && q.question.trim() && Array.isArray(q.options) &&
-    q.options.length >= 2 && q.options.every((option: unknown) => typeof option === 'string' && option.trim()) &&
-    Number.isInteger(q.correctAnswer) && q.correctAnswer >= 0 && q.correctAnswer < q.options.length &&
-    typeof q.explanation === 'string');
-}
-
-interface QuizResult {
-  questions: QuizQuestion[];
-  score?: number;
-  totalQuestions?: number;
-}
+import {
+  QuizDraft, DraftRead, StudyQuizQuestion as QuizQuestion, validQuestions,
+  readQuizDraft, writeQuizDraft, clearQuizDraft, appendQuizResult, saveMissedQuestions
+} from '../../services/study-continuity';
 
 @Component({
   selector: 'app-quiz',
   standalone: true,
-  imports: [CommonModule, FormsModule, StudySourceComponent],
+  imports: [CommonModule, FormsModule, StudySourceComponent, RouterLink],
   template: `
     <div class="page">
       <!-- Header -->
@@ -41,12 +24,31 @@ interface QuizResult {
         <p>Test your knowledge with AI-generated quizzes</p>
       </div>
 
+      @if (saveNotice) { <p class="continuity-notice" role="alert">{{ saveNotice }}</p> }
+
       <!-- Setup Phase -->
       @if (!quizStarted && !showResults) {
         <div class="content">
           <div class="setup-card">
             <h2>Create Your Quiz</h2>
             <p class="setup-subtitle">Generate custom quizzes on any topic</p>
+            @if (pendingDraft.kind === 'ready') {
+              <div class="resume-panel" role="status">
+                <div><strong>{{ pendingDraft.draft.topic }}</strong>
+                  <p>{{ pendingDraft.draft.status === 'completed' ? 'Saved quiz results' : 'Saved question ' + (pendingDraft.draft.currentIndex + 1) + ' of ' + pendingDraft.draft.questions.length }}</p>
+                  <small>Resume or explicitly discard this attempt before generating a new one.</small>
+                </div>
+                <div class="resume-actions">
+                  <button class="action-btn primary" (click)="resumeSavedQuiz()">{{ pendingDraft.draft.status === 'completed' ? 'View saved results' : 'Resume saved quiz' }}</button>
+                  <button class="action-btn secondary" (click)="discardSaved(true)">Discard saved quiz</button>
+                </div>
+              </div>
+            } @else if (pendingDraft.kind === 'invalid') {
+              <div class="resume-panel" role="alert">
+                <p>A saved quiz is unreadable or from another version. It has not been overwritten.</p>
+                <button class="action-btn secondary" (click)="discardSaved(true)">Discard unreadable quiz</button>
+              </div>
+            }
 
             <app-study-source [initialSourceId]="initialSourceId" [disabled]="isGenerating" (sourceChange)="onSourceChange($event)" />
             <div class="form-group">
@@ -102,7 +104,7 @@ interface QuizResult {
             <button
               class="generate-btn"
               (click)="generateQuiz()"
-              [disabled]="!topic.trim() || isGenerating"
+              [disabled]="!topic.trim() || isGenerating || hasPendingDraft"
             >
               @if (isGenerating) {
                 <span class="spinner"></span>
@@ -127,6 +129,11 @@ interface QuizResult {
       @if (quizStarted && !showResults && questions.length > 0) {
         <div class="quiz-container">
           @if (activeSourceName) { <p class="source-caption">Source supplied: {{ activeSourceName }} · AI-generated questions; verify against your notes.</p> }
+          <div class="session-tools">
+            <small>{{ saveNotice ? 'Progress not fully saved' : 'Progress saved on this device' }}</small>
+            <button class="action-btn secondary" (click)="saveAndExit()">Save &amp; exit</button>
+            <button class="action-btn secondary" (click)="discardSaved(false)">Discard attempt</button>
+          </div>
           <div class="quiz-progress">
             <div class="progress-bar">
               <div class="progress-fill" [style.width.%]="(currentQuestionIndex / questions.length) * 100"></div>
@@ -188,6 +195,12 @@ interface QuizResult {
       @if (showResults) {
         <div class="results-container">
           <div class="results-card">
+            @if (!resultSaved) {
+              <div class="resume-panel" role="status">
+                <p>This result is not yet saved. Existing history has been preserved.</p>
+                <button class="action-btn primary" (click)="saveResult()">Save result again</button>
+              </div>
+            }
             <div class="results-header">
               <div class="score-circle" [class.perfect]="scorePercentage === 100">
                 <div class="score-value">{{ scorePercentage }}%</div>
@@ -223,12 +236,20 @@ interface QuizResult {
               }
             </div>
 
+            @if (resultSaved && missedCount > 0) {
+              <div class="resume-panel">
+                <div><strong>Turn mistakes into recall.</strong><p>{{ missedCount }} missed {{ missedCount === 1 ? 'question' : 'questions' }} can become a local review deck. Answers come from the quiz, not a new AI request.</p></div>
+                @if (recallDeckId) { <a class="action-btn primary" routerLink="/flashcards" [queryParams]="{deck: recallDeckId}">Open review deck</a> }
+                @else { <button class="action-btn primary" (click)="makeRecallDeck()">Save missed questions</button> }
+                @if (recallNotice) { <p role="status">{{ recallNotice }}</p> }
+              </div>
+            }
             <div class="results-actions">
-              <button class="action-btn secondary" (click)="retryQuiz()">
+              <button class="action-btn secondary" (click)="retryQuiz()" [disabled]="!resultSaved">
                 <i class="fa-solid fa-rotate-right"></i>
                 <span>Try Again</span>
               </button>
-              <button class="action-btn primary" (click)="newQuiz()">
+              <button class="action-btn primary" (click)="newQuiz()" [disabled]="!resultSaved">
                 <i class="fa-solid fa-plus"></i>
                 <span>New Quiz</span>
               </button>
@@ -933,9 +954,27 @@ interface QuizResult {
     app-study-source { display:block; margin-bottom:.65rem; }
     .source-caption { font-size:.85rem; color:var(--text-secondary); margin-bottom:.65rem; }
     @media(max-width:600px) { .setup-card { padding:.85rem; } .difficulty-options { gap:.4rem; } }
+    .results-card { padding:clamp(.85rem,2vw,1.5rem); }
+    .results-header { margin-bottom:1rem; }
+    .score-circle { width:100px; height:100px; margin-bottom:.6rem; }
+    .score-value { font-size:2rem; }
+    .results-header h2 { font-size:clamp(1.3rem,3vw,1.8rem); }
+    .results-breakdown { margin-bottom:1rem; }
+    .results-breakdown h3 { margin-bottom:.7rem; }
+    .result-item { padding:.8rem; margin-bottom:.5rem; }
+    .result-answer { flex-wrap:wrap; gap:.3rem .7rem; }
+    .continuity-notice { padding:.65rem .9rem; margin:.5rem 0; border-left:3px solid var(--signal); background:#1c1910; color:var(--paper); font-size:.87rem; }
+    .resume-panel { display:grid; gap:.65rem; padding:.8rem; border:1px solid var(--signal); background:#19160e; margin:0 0 1rem; }
+    .resume-panel strong { color:var(--signal); font-size:1rem; overflow-wrap:anywhere; }
+    .resume-panel p,.resume-panel small { font-size:.85rem; color:var(--text-secondary); }
+    .resume-actions,.session-tools { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+    .session-tools { margin:0 0 .75rem; }
+    .session-tools small { color:var(--text-secondary); margin-right:auto; }
+    .session-tools .action-btn,.resume-panel .action-btn { padding:.45rem .7rem; width:auto; min-height:42px; justify-content:center; }
+    @media(max-width:600px) { .resume-actions { display:grid; grid-template-columns:1fr; } .session-tools small { flex:1 0 100%; } }
   `]
 })
-export class QuizComponent {
+export class QuizComponent implements OnDestroy {
   // State
   topic = '';
   difficulty: 'easy' | 'medium' | 'hard' = 'medium';
@@ -947,7 +986,16 @@ export class QuizComponent {
   initialSourceId = '';
   source: LibraryFile | null = null;
   activeSourceName = '';
-  private startedAt = 0;
+  pendingDraft: DraftRead = readQuizDraft();
+  saveNotice = '';
+  resultSaved = false;
+  recallDeckId = '';
+  recallNotice = '';
+  private expectedRaw: string | null = 'raw' in this.pendingDraft ? this.pendingDraft.raw : null;
+  private attemptId = '';
+  private elapsedMs = 0;
+  private segmentStart: number | null = null;
+  private finishedAt?: number;
 
   // Quiz data
   questions: QuizQuestion[] = [];
@@ -960,8 +1008,100 @@ export class QuizComponent {
     { value: 'hard' as const, label: 'Hard', icon: 'fa-solid fa-bolt' }
   ];
 
-  constructor(private http: HttpClient, route: ActivatedRoute) {
+  constructor(private http: HttpClient, route: ActivatedRoute, private router: Router) {
     this.initialSourceId = route.snapshot.queryParamMap.get('source') || '';
+    if (this.pendingDraft.kind === 'unavailable') this.saveNotice = 'Local storage is unavailable; progress may not survive a reload.';
+  }
+  get hasPendingDraft(): boolean { return this.pendingDraft.kind === 'ready' || this.pendingDraft.kind === 'invalid'; }
+  get missedCount(): number { return this.questions.filter(q => q.userAnswer !== q.correctAnswer).length; }
+
+  private beginTimer(): void {
+    if (!document.hidden && this.quizStarted && this.segmentStart === null) this.segmentStart = Date.now();
+  }
+  private checkpointTimer(): void {
+    if (this.segmentStart !== null) {
+      this.elapsedMs += Math.max(0, Date.now() - this.segmentStart);
+      this.segmentStart = null;
+    }
+  }
+  @HostListener('document:visibilitychange')
+  onVisibilityChange(): void {
+    if (!this.quizStarted) return;
+    if (document.hidden) { this.checkpointTimer(); this.persistDraft(); } else this.beginTimer();
+  }
+  @HostListener('window:pagehide')
+  onPageHide(): void { if (this.quizStarted) { this.checkpointTimer(); this.persistDraft(); } }
+  ngOnDestroy(): void { this.onPageHide(); }
+
+  private snapshot(): QuizDraft {
+    return {
+      version: 1, id: this.attemptId, topic: this.topic.trim(), difficulty: this.difficulty,
+      sourceName: this.activeSourceName, questions: this.questions.map(q => ({...q, options: [...q.options]})),
+      currentIndex: this.currentQuestionIndex, elapsedMs: this.elapsedMs,
+      status: this.showResults ? 'completed' : 'active', finishedAt: this.finishedAt
+    };
+  }
+  private persistDraft(): boolean {
+    try {
+      this.expectedRaw = writeQuizDraft(this.snapshot(), this.expectedRaw);
+      this.saveNotice = '';
+      return true;
+    } catch (error) {
+      this.saveNotice = 'Progress is not saved: ' + (error instanceof Error ? error.message : 'Local storage unavailable.');
+      return false;
+    }
+  }
+  private checkpoint(): void {
+    this.checkpointTimer();
+    this.persistDraft();
+    this.beginTimer();
+  }
+  resumeSavedQuiz(): void {
+    if (this.pendingDraft.kind !== 'ready') return;
+    const draft = this.pendingDraft.draft;
+    this.expectedRaw = this.pendingDraft.raw;
+    this.pendingDraft = {kind: 'empty', raw: null};
+    this.attemptId = draft.id; this.topic = draft.topic; this.difficulty = draft.difficulty;
+    this.activeSourceName = draft.sourceName; this.questions = draft.questions;
+    this.questionCount = draft.questions.length; this.currentQuestionIndex = draft.currentIndex;
+    this.elapsedMs = draft.elapsedMs; this.finishedAt = draft.finishedAt;
+    this.showResults = draft.status === 'completed'; this.quizStarted = !this.showResults;
+    this.saveNotice = '';
+    if (this.showResults) this.saveResult(); else this.beginTimer();
+  }
+  discardSaved(pending: boolean): void {
+    if (!confirm(pending ? 'Discard this saved quiz? Your completed quiz history and recall decks are kept.' : 'Discard this attempt? Completed history and recall decks are kept.')) return;
+    try {
+      clearQuizDraft(this.expectedRaw);
+      this.expectedRaw = null; this.pendingDraft = {kind: 'empty', raw: null};
+      this.checkpointTimer(); this.quizStarted = false; this.showResults = false; this.questions = [];
+      this.saveNotice = ''; this.resultSaved = false; this.recallDeckId = ''; this.recallNotice = '';
+    } catch (error) { this.saveNotice = error instanceof Error ? error.message : 'Could not discard the saved quiz.'; }
+  }
+  saveAndExit(): void {
+    this.checkpointTimer();
+    if (this.persistDraft()) void this.router.navigateByUrl('/home');
+    else this.beginTimer();
+  }
+  saveResult(): void {
+    if (!this.showResults) return;
+    if (!this.persistDraft()) { this.resultSaved = false; return; }
+    try {
+      appendQuizResult(this.snapshot());
+      this.resultSaved = true;
+      this.saveNotice = '';
+    } catch (error) {
+      this.resultSaved = false;
+      this.saveNotice = error instanceof Error ? error.message : 'Could not save result; existing history was preserved.';
+    }
+  }
+  makeRecallDeck(): void {
+    if (!this.resultSaved || !this.missedCount) return;
+    try {
+      const deck = saveMissedQuestions(this.snapshot());
+      this.recallDeckId = deck.id;
+      this.recallNotice = 'Review deck available on this device.';
+    } catch (error) { this.recallNotice = error instanceof Error ? error.message : 'Could not save recall deck.'; }
   }
   onSourceChange(source: LibraryFile | null): void {
     this.source = source;
@@ -990,7 +1130,7 @@ export class QuizComponent {
   }
 
   async generateQuiz(): Promise<void> {
-    if (!this.topic.trim() || this.isGenerating) return;
+    if (!this.topic.trim() || this.isGenerating || this.hasPendingDraft) return;
 
     this.isGenerating = true;
     this.errorMessage = '';
@@ -1012,9 +1152,12 @@ export class QuizComponent {
       } else if (response?.success && validQuestions(response.data?.questions, this.questionCount)) {
         this.questions = response.data!.questions.map(q => ({...q, userAnswer: undefined}));
         this.activeSourceName = this.source?.name || '';
-        this.startedAt = Date.now();
-        this.quizStarted = true;
+        this.attemptId = 'quiz-' + crypto.randomUUID();
+        this.elapsedMs = 0; this.finishedAt = undefined; this.resultSaved = false;
+        this.recallDeckId = ''; this.recallNotice = '';
+        this.quizStarted = true; this.showResults = false;
         this.currentQuestionIndex = 0;
+        this.persistDraft(); this.beginTimer();
       } else {
         this.errorMessage = response?.error || 'Failed to generate quiz. Please try again.';
       }
@@ -1029,56 +1172,47 @@ export class QuizComponent {
   selectAnswer(index: number): void {
     if (this.currentQuestion.userAnswer === undefined) {
       this.currentQuestion.userAnswer = index;
+      this.checkpoint();
     }
   }
 
   nextQuestion(): void {
-    if (this.currentQuestionIndex < this.questions.length - 1) {
+    if (this.currentQuestion.userAnswer !== undefined && this.currentQuestionIndex < this.questions.length - 1) {
       this.currentQuestionIndex++;
+      this.checkpoint();
     }
   }
 
   finishQuiz(): void {
+    if (!this.quizStarted || this.questions.some(q => q.userAnswer === undefined)) return;
+    this.checkpointTimer();
+    this.finishedAt = Date.now();
     this.showResults = true;
     this.quizStarted = false;
-    this.saveQuizHistory();
-  }
-
-  private saveQuizHistory(): void {
-    const quizHistory = {
-      id: Date.now().toString(),
-      topic: this.topic,
-      difficulty: this.difficulty,
-      score: this.scorePercentage,
-      totalQuestions: this.questions.length,
-      timestamp: Date.now(),
-      timeTaken: Math.max(0, Math.round((Date.now() - this.startedAt) / 60000)),
-      sourceName: this.activeSourceName || undefined
-    };
-
-    const existingHistory = localStorage.getItem('studybuddy_quiz_history');
-    let history: unknown[] = [];
-    try { const parsed = JSON.parse(existingHistory || '[]'); if (Array.isArray(parsed)) history = parsed; } catch { return; }
-    history.push(quizHistory);
-    localStorage.setItem('studybuddy_quiz_history', JSON.stringify(history));
+    this.saveResult();
   }
 
   retryQuiz(): void {
-    this.startedAt = Date.now();
+    if (!this.resultSaved) return;
+    this.attemptId = 'quiz-' + crypto.randomUUID();
+    this.elapsedMs = 0; this.finishedAt = undefined;
     this.questions.forEach(q => q.userAnswer = undefined);
     this.currentQuestionIndex = 0;
     this.showResults = false;
     this.quizStarted = true;
+    this.resultSaved = false; this.recallDeckId = ''; this.recallNotice = '';
+    this.persistDraft(); this.beginTimer();
   }
 
   newQuiz(): void {
-    this.questions = [];
-    this.currentQuestionIndex = 0;
-    this.showResults = false;
-    this.quizStarted = false;
-    this.topic = '';
-    this.activeSourceName = '';
-    this.errorMessage = '';
+    if (!this.resultSaved) return;
+    try { clearQuizDraft(this.expectedRaw); }
+    catch (error) { this.saveNotice = error instanceof Error ? error.message : 'Could not clear saved attempt.'; return; }
+    this.expectedRaw = null; this.pendingDraft = {kind: 'empty', raw: null};
+    this.questions = []; this.currentQuestionIndex = 0;
+    this.showResults = false; this.quizStarted = false;
+    this.topic = ''; this.activeSourceName = ''; this.errorMessage = ''; this.saveNotice = '';
+    this.resultSaved = false; this.recallDeckId = ''; this.recallNotice = '';
   }
 
   getOptionLetter(index: number): string {
